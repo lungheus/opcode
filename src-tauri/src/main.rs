@@ -289,6 +289,13 @@ fn main() {
             // Proxy Settings
             get_proxy_settings,
             save_proxy_settings,
+            // Fork: Attività
+            commands::activities::list_activities,
+            commands::activities::create_activity,
+            commands::activities::rename_activity,
+            commands::activities::delete_activity,
+            commands::activities::update_activity_status,
+            commands::activities::assign_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
