@@ -76,6 +76,16 @@ export interface ActivitySummaryResult {
 }
 
 export const activitiesApi = {
+  /** Id delle sessioni nuove o modificate dall'ultimo riepilogo, dalla più recente */
+  async sessionsNeedingSummary(projectId: string): Promise<string[]> {
+    try {
+      return await apiCall<string[]>('sessions_needing_summary', { projectId });
+    } catch (error) {
+      console.error('Failed to list sessions needing summary:', error);
+      throw error;
+    }
+  },
+
   /**
    * Unisce i riepiloghi delle sessioni dell'attività in quello dell'attività.
    * Non rigenera se i riepiloghi di partenza non sono cambiati, salvo `force`.

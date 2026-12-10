@@ -328,7 +328,7 @@ pub fn store_summary(
     conn: &Connection,
     session_id: &str,
     project_id: &str,
-    summary_json: &str,
+    summary_json: Option<&str>,
     mtime: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
@@ -394,11 +394,12 @@ pub async fn summarize_session(
         let conn = db.0.lock().map_err(|e| e.to_string())?;
         cached_summary(&conn, &session_id).map_err(|e| e.to_string())?
     };
-    if let Some((Some(summary), Some(saved_mtime))) = &cached {
+    // mtime invariato: riepilogo già fatto (summary NULL = sessione senza messaggi)
+    if let Some((summary, Some(saved_mtime))) = &cached {
         if *saved_mtime == mtime && !force.unwrap_or(false) {
             return Ok(SessionSummaryResult {
                 session_id,
-                summary: Some(summary.clone()),
+                summary: summary.clone(),
                 updated: false,
             });
         }
@@ -414,7 +415,14 @@ pub async fn summarize_session(
             .map_err(|e| e.to_string())??
     };
     if transcript.trim().is_empty() {
-        return Err("La sessione non contiene messaggi da riassumere".into());
+        // Niente da riassumere: lo segniamo per non riprovare finché il JSONL non cambia
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        store_summary(&conn, &session_id, &project_id, None, mtime).map_err(|e| e.to_string())?;
+        return Ok(SessionSummaryResult {
+            session_id,
+            summary: None,
+            updated: false,
+        });
     }
 
     let claude_path = crate::claude_binary::find_claude_binary(&app)?;
@@ -425,7 +433,7 @@ pub async fn summarize_session(
 
     {
         let conn = db.0.lock().map_err(|e| e.to_string())?;
-        store_summary(&conn, &session_id, &project_id, &summary_json, mtime)
+        store_summary(&conn, &session_id, &project_id, Some(&summary_json), mtime)
             .map_err(|e| e.to_string())?;
     }
 
@@ -435,6 +443,63 @@ pub async fn summarize_session(
         summary: Some(summary_json),
         updated: true,
     })
+}
+
+// --- Coda (passo 3.3): quali sessioni riassumere ---
+
+/// `session_id -> jsonl_mtime` salvati per un progetto.
+pub fn saved_mtimes(conn: &Connection, project_id: &str) -> rusqlite::Result<std::collections::HashMap<String, i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT session_id, jsonl_mtime FROM session_meta
+         WHERE project_id = ?1 AND jsonl_mtime IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(params![project_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// Sessioni nuove o modificate, dalla più recente.
+pub fn needing_summary(
+    files: Vec<(String, i64)>,
+    saved: &std::collections::HashMap<String, i64>,
+) -> Vec<String> {
+    let mut todo: Vec<(String, i64)> = files
+        .into_iter()
+        .filter(|(id, mtime)| saved.get(id) != Some(mtime))
+        .collect();
+    todo.sort_by(|a, b| b.1.cmp(&a.1));
+    todo.into_iter().map(|(id, _)| id).collect()
+}
+
+/// Sessioni del progetto il cui JSONL è nuovo o cambiato dall'ultimo riepilogo.
+#[tauri::command]
+pub async fn sessions_needing_summary(
+    db: State<'_, AgentDb>,
+    project_id: String,
+) -> Result<Vec<String>, String> {
+    let dir = session_jsonl_path(&project_id, "x")?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or("Cartella del progetto non trovata")?;
+    let files = tokio::task::spawn_blocking(move || -> Result<Vec<(String, i64)>, String> {
+        let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
+        Ok(entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("jsonl"))
+            .filter_map(|p| {
+                let id = p.file_stem()?.to_str()?.to_string();
+                Some((id, jsonl_mtime_ms(&p).ok()?))
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let saved = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        saved_mtimes(&conn, &project_id).map_err(|e| e.to_string())?
+    };
+    Ok(needing_summary(files, &saved))
 }
 
 // --- Riepilogo dell'attività (passo 3.2) ---
@@ -665,8 +730,8 @@ mod tests {
         let a = create_activity_db(&conn, "p", "A", None).unwrap();
         assign_session_db(&conn, "s1", Some(a.id)).unwrap();
 
-        store_summary(&conn, "s1", "p", "{\"obiettivo\":\"x\"}", 42).unwrap();
-        store_summary(&conn, "s2", "p", "{}", 7).unwrap();
+        store_summary(&conn, "s1", "p", Some("{\"obiettivo\":\"x\"}"), 42).unwrap();
+        store_summary(&conn, "s2", "p", Some("{}"), 7).unwrap();
 
         let (summary, mtime) = cached_summary(&conn, "s1").unwrap().unwrap();
         assert_eq!(summary.as_deref(), Some("{\"obiettivo\":\"x\"}"));
@@ -704,8 +769,8 @@ mod tests {
         for s in ["s1", "s2", "s3"] {
             assign_session_db(&conn, s, Some(a.id)).unwrap();
         }
-        store_summary(&conn, "s1", "p", "{\"obiettivo\":\"recente\"}", 300).unwrap();
-        store_summary(&conn, "s2", "p", "{\"obiettivo\":\"vecchia\"}", 100).unwrap();
+        store_summary(&conn, "s1", "p", Some("{\"obiettivo\":\"recente\"}"), 300).unwrap();
+        store_summary(&conn, "s2", "p", Some("{\"obiettivo\":\"vecchia\"}"), 100).unwrap();
         // s3 senza riepilogo
 
         let rows = activity_session_summaries(&conn, a.id).unwrap();
@@ -751,6 +816,30 @@ mod tests {
             .unwrap();
         let merged = parse_claude_output(&out).unwrap();
         println!("--- unito:\n{}", serde_json::to_string_pretty(&merged).unwrap());
+    }
+
+    #[test]
+    fn queue_picks_new_and_changed_sessions() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_activities_tables(&conn).unwrap();
+        store_summary(&conn, "same", "p", Some("{}"), 100).unwrap();
+        store_summary(&conn, "changed", "p", Some("{}"), 100).unwrap();
+        store_summary(&conn, "empty", "p", None, 50).unwrap(); // senza messaggi: già vista
+        store_summary(&conn, "other", "q", Some("{}"), 1).unwrap();
+        // solo assegnata, mai riassunta
+        let a = create_activity_db(&conn, "p", "A", None).unwrap();
+        assign_session_db(&conn, "assigned", Some(a.id)).unwrap();
+
+        let saved = saved_mtimes(&conn, "p").unwrap();
+        assert_eq!(saved.len(), 3);
+        let files = vec![
+            ("same".to_string(), 100),
+            ("changed".to_string(), 200),
+            ("empty".to_string(), 50),
+            ("assigned".to_string(), 150),
+            ("new".to_string(), 300),
+        ];
+        assert_eq!(needing_summary(files, &saved), vec!["new", "changed", "assigned"]);
     }
 
     #[test]

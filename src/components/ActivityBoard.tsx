@@ -45,6 +45,8 @@ interface ActivityBoardProps {
    * il genitore dovrebbe ricaricare `sessions`.
    */
   onSessionsChanged?: () => void;
+  /** Quando cambia, ricarica le attività in silenzio (es. nuovi riepiloghi) */
+  refreshKey?: number;
   className?: string;
 }
 
@@ -145,6 +147,7 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   sessions,
   onSessionClick,
   onSessionsChanged,
+  refreshKey,
   className,
 }) => {
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -179,6 +182,10 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   useEffect(() => {
     loadActivities();
   }, [loadActivities]);
+
+  useEffect(() => {
+    if (refreshKey) loadActivities(true);
+  }, [refreshKey, loadActivities]);
 
   useEffect(() => {
     setOverrides({});

@@ -298,6 +298,7 @@ fn main() {
             commands::activities::assign_session,
             commands::summaries::summarize_session,
             commands::summaries::summarize_activity,
+            commands::summaries::sessions_needing_summary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

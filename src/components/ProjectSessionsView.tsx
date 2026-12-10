@@ -7,6 +7,8 @@ import { LayoutGrid, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SessionList } from "@/components/SessionList";
 import { ActivityBoard } from "@/components/ActivityBoard";
+import { SummaryQueueStatus } from "@/components/SummaryQueueStatus";
+import { useSummaryQueue } from "@/hooks/useSummaryQueue";
 import { cn } from "@/lib/utils";
 import type { ClaudeMdFile, Session } from "@/lib/api";
 
@@ -41,6 +43,13 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
   onReloadSessions,
 }) => {
   const [mode, setMode] = useState<ViewMode>(loadViewMode);
+  // Riepiloghi in background: parte all'apertura del progetto, in entrambe le viste
+  const queue = useSummaryQueue(projectId);
+
+  const handleSessionsChanged = () => {
+    onReloadSessions?.();
+    queue.scheduleActivityPass();
+  };
 
   const changeMode = (next: ViewMode) => {
     setMode(next);
@@ -73,9 +82,12 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-        {toggle("activities", "Attività", LayoutGrid)}
-        {toggle("sessions", "Sessioni", List)}
+      <div className="flex items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5">
+          {toggle("activities", "Attività", LayoutGrid)}
+          {toggle("sessions", "Sessioni", List)}
+        </div>
+        <SummaryQueueStatus state={queue.state} onStop={queue.stop} onRestart={queue.restart} />
       </div>
 
       {mode === "activities" ? (
@@ -83,7 +95,8 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
           projectId={projectId}
           sessions={sessions}
           onSessionClick={openSession}
-          onSessionsChanged={onReloadSessions}
+          onSessionsChanged={handleSessionsChanged}
+          refreshKey={queue.activitiesVersion}
         />
       ) : (
         <SessionList
