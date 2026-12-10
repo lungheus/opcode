@@ -1,0 +1,117 @@
+/**
+ * Fork: API delle Attività (Progetto → Attività → Sessioni).
+ * Wrapper dei comandi Tauri in `src-tauri/src/commands/activities.rs`.
+ * Viene unito all'oggetto `api` in `api.ts`.
+ */
+import { apiCall } from './apiAdapter';
+
+/** Stati possibili di un'attività */
+export type ActivityStatus = 'todo' | 'in_progress' | 'waiting' | 'done';
+
+export const ACTIVITY_STATUSES: ActivityStatus[] = ['todo', 'in_progress', 'waiting', 'done'];
+
+/** Riepilogo (di sessione o di attività) generato da Claude */
+export interface ActivitySummary {
+  obiettivo: string;
+  fatto: string[];
+  da_fare: string[];
+  file_toccati: string[];
+  stato_suggerito: ActivityStatus;
+}
+
+export interface Activity {
+  id: number;
+  /** Nome della cartella in ~/.claude/projects */
+  project_id: string;
+  title: string;
+  status: ActivityStatus;
+  /** JSON del riepilogo aggregato: usa `parseActivitySummary` */
+  summary: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  /** Numero di sessioni assegnate */
+  session_count: number;
+}
+
+/** Interpreta il JSON di un riepilogo; `null` se assente o non valido */
+export function parseActivitySummary(summary: string | null | undefined): ActivitySummary | null {
+  if (!summary) return null;
+  try {
+    const raw = JSON.parse(summary);
+    if (!raw || typeof raw !== 'object') return null;
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+    const status = ACTIVITY_STATUSES.includes(raw.stato_suggerito)
+      ? (raw.stato_suggerito as ActivityStatus)
+      : 'in_progress';
+    return {
+      obiettivo: typeof raw.obiettivo === 'string' ? raw.obiettivo : '',
+      fatto: list(raw.fatto),
+      da_fare: list(raw.da_fare),
+      file_toccati: list(raw.file_toccati),
+      stato_suggerito: status,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const activitiesApi = {
+  /** Attività di un progetto, ordinate per posizione */
+  async listActivities(projectId: string): Promise<Activity[]> {
+    try {
+      return await apiCall<Activity[]>('list_activities', { projectId });
+    } catch (error) {
+      console.error('Failed to list activities:', error);
+      throw error;
+    }
+  },
+
+  /** Crea un'attività in fondo alla lista del progetto */
+  async createActivity(projectId: string, title: string, status?: ActivityStatus): Promise<Activity> {
+    try {
+      return await apiCall<Activity>('create_activity', { projectId, title, status: status ?? null });
+    } catch (error) {
+      console.error('Failed to create activity:', error);
+      throw error;
+    }
+  },
+
+  async renameActivity(id: number, title: string): Promise<Activity> {
+    try {
+      return await apiCall<Activity>('rename_activity', { id, title });
+    } catch (error) {
+      console.error('Failed to rename activity:', error);
+      throw error;
+    }
+  },
+
+  /** Elimina l'attività; le sue sessioni tornano "non assegnate" */
+  async deleteActivity(id: number): Promise<void> {
+    try {
+      return await apiCall<void>('delete_activity', { id });
+    } catch (error) {
+      console.error('Failed to delete activity:', error);
+      throw error;
+    }
+  },
+
+  async updateActivityStatus(id: number, status: ActivityStatus): Promise<Activity> {
+    try {
+      return await apiCall<Activity>('update_activity_status', { id, status });
+    } catch (error) {
+      console.error('Failed to update activity status:', error);
+      throw error;
+    }
+  },
+
+  /** Collega una sessione a un'attività, o la scollega con `null` */
+  async assignSession(sessionId: string, activityId: number | null): Promise<void> {
+    try {
+      return await apiCall<void>('assign_session', { sessionId, activityId });
+    } catch (error) {
+      console.error('Failed to assign session:', error);
+      throw error;
+    }
+  },
+};

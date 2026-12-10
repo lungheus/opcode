@@ -1,5 +1,7 @@
 import { apiCall } from './apiAdapter';
 import type { HooksConfiguration } from '@/types/hooks';
+import { activitiesApi } from './activitiesApi';
+export * from './activitiesApi';
 
 /** Process type for tracking in ProcessRegistry */
 export type ProcessType = 
@@ -51,6 +53,12 @@ export interface Session {
   first_message?: string;
   /** Timestamp of the first user message (if available) */
   message_timestamp?: string;
+  /** Fork: git branch della sessione */
+  git_branch?: string | null;
+  /** Fork: attività a cui è assegnata */
+  activity_id?: number | null;
+  /** Fork: titolo personalizzato */
+  custom_title?: string | null;
 }
 
 /**
@@ -1942,4 +1950,6 @@ export const api = {
     }
   },
 
+  // Fork: Attività
+  ...activitiesApi,
 };
