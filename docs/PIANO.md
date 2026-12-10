@@ -46,7 +46,7 @@ Formato JSON del riepilogo:
 
 ### Fase 2: UI
 - [x] **2.1** `src/components/ActivityBoard.tsx`: kanban a 4 colonne per stato più una colonna "Non assegnate". Ogni card attività mostra titolo, numero di sessioni, data dell'ultimo aggiornamento e un estratto del riepilogo.
-- [ ] **2.2** Dettaglio attività: riepilogo completo, elenco delle sessioni (ciascuna con "Riprendi"), cambio stato, rinomina
+- [x] **2.2** Dettaglio attività: riepilogo completo, elenco delle sessioni (ciascuna con "Riprendi"), cambio stato, rinomina
 - [ ] **2.3** Assegnare una sessione a un'attività con drag & drop o con un menu
 - [ ] **2.4** In `TabContent.tsx`: interruttore tra la vista "Attività" (default) e la vista "Sessioni" originale
 
@@ -81,3 +81,5 @@ Formato JSON del riepilogo:
 - 2026-12-10 – 1.4 – Installato Bun 1.4.5 con scoop, poi `bun install` e `bun run build` (serve `dist/` per `cargo check`). `bun run check` verde, passo chiuso. `bun install` riallinea `bun.lock` alle `optionalDependencies` Linux già presenti in upstream: modifica non committata (ripristinata) per non divergere da upstream. Ricorda: dopo un clone pulito serve `bun run build` prima di `bun run check`.
 - 2026-12-10 – 2.1 – `ActivityBoard.tsx` (props: `projectId`, `sessions`, `onActivityClick`, `onSessionClick`). Carica da sola le attività; le sessioni arrivano dal genitore. Ordine colonne: Non assegnate, Da fare, In corso, In attesa, Chiuse. La colonna orizzontale scorre e le sessioni non assegnate sono ordinate per data, 30 per volta ("Mostra altre"). "Ultimo aggiornamento" = `updated_at` dell'attività (UTC SQLite → data locale). Estratto = `obiettivo`, altrimenti la prima voce di `fatto`/`da_fare`. Le card sessione mostrano `custom_title` o il primo messaggio, la data e il branch (`HEAD` nascosto). Testi UI in italiano.
 - 2026-12-10 – 2.1 – Aggiunto un pulsante "+" nella colonna "Da fare" per creare un'attività (input inline, Invio/Esc): nessun passo del piano prevedeva la creazione da UI. Il componente non è ancora montato (passo 2.4), quindi non è stato provato a schermo.
+- 2026-12-10 – 2.2 – `ActivityDetail.tsx` è un dialog shadcn aperto cliccando una card. Contiene: rinomina inline (matita, Invio/Esc), stato con Select, riepilogo completo (obiettivo, fatto, da fare, file toccati, stato suggerito), sessioni dell'attività dalla più recente con "Riprendi" (usa `onSessionClick` della board, cioè la stessa apertura di `SessionList`). Aggiunto anche "Elimina attività" con conferma in due click. Le funzioni condivise sono ora in `src/lib/activityUtils.ts`.
+- 2026-12-10 – 2.2 – `ActivityBoard`: tolta la prop `onActivityClick` (il dettaglio lo gestisce la board), aggiunta `onSessionsChanged`, chiamata dopo un'eliminazione perché il genitore ricarichi le sessioni. Verrà collegata al passo 2.4.

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { truncateText, getFirstLine } from "@/lib/date-utils";
+import { truncateText } from "@/lib/date-utils";
 import {
   api,
   parseActivitySummary,
@@ -17,15 +17,17 @@ import {
   type ActivityStatus,
   type Session,
 } from "@/lib/api";
-
-export const ACTIVITY_STATUS_LABELS: Record<ActivityStatus, string> = {
-  todo: "Da fare",
-  in_progress: "In corso",
-  waiting: "In attesa",
-  done: "Chiuse",
-};
-
-const STATUS_ORDER: ActivityStatus[] = ["todo", "in_progress", "waiting", "done"];
+import {
+  ACTIVITY_STATUS_LABELS,
+  STATUS_ORDER,
+  byDateDesc,
+  displayBranch,
+  formatDate,
+  parseSqliteDate,
+  sessionDate,
+  sessionTitle,
+} from "@/lib/activityUtils";
+import { ActivityDetail } from "@/components/ActivityDetail";
 
 /** Quante sessioni non assegnate mostrare prima di "Mostra altre" */
 const UNASSIGNED_PAGE = 30;
@@ -35,33 +37,14 @@ interface ActivityBoardProps {
   projectId: string;
   /** Sessioni del progetto (da `getProjectSessions`) */
   sessions: Session[];
-  /** Click su una card attività (dettaglio: passo 2.2) */
-  onActivityClick?: (activity: Activity) => void;
-  /** Click su una sessione non assegnata */
+  /** Apertura/ripresa di una sessione (card non assegnata o "Riprendi") */
   onSessionClick?: (session: Session) => void;
+  /**
+   * Le assegnazioni delle sessioni sono cambiate (es. attività eliminata):
+   * il genitore dovrebbe ricaricare `sessions`.
+   */
+  onSessionsChanged?: () => void;
   className?: string;
-}
-
-/** `CURRENT_TIMESTAMP` di SQLite è UTC senza fuso: "YYYY-MM-DD HH:MM:SS" */
-function parseSqliteDate(value: string): Date {
-  return new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
-}
-
-function formatDate(date: Date): string {
-  if (isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" });
-}
-
-function sessionDate(session: Session): Date {
-  return session.message_timestamp
-    ? new Date(session.message_timestamp)
-    : new Date(session.created_at * 1000);
-}
-
-export function sessionTitle(session: Session): string {
-  if (session.custom_title) return session.custom_title;
-  if (session.first_message) return truncateText(getFirstLine(session.first_message), 90);
-  return `Sessione ${session.id.slice(-8)}`;
 }
 
 function summaryExcerpt(activity: Activity): string | null {
@@ -115,10 +98,10 @@ const SessionCard: React.FC<{ session: Session; onClick?: () => void }> = ({
     <p className="text-caption line-clamp-2 break-words">{sessionTitle(session)}</p>
     <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t text-caption text-muted-foreground">
       <span className="shrink-0">{formatDate(sessionDate(session))}</span>
-      {session.git_branch && session.git_branch !== "HEAD" && (
+      {displayBranch(session) && (
         <span className="inline-flex items-center gap-1 min-w-0 font-mono">
           <GitBranch className="h-3 w-3 shrink-0" />
-          <span className="truncate">{session.git_branch}</span>
+          <span className="truncate">{displayBranch(session)}</span>
         </span>
       )}
     </div>
@@ -154,10 +137,11 @@ const Column: React.FC<{
 export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   projectId,
   sessions,
-  onActivityClick,
   onSessionClick,
+  onSessionsChanged,
   className,
 }) => {
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -196,9 +180,20 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
     () =>
       sessions
         .filter((s) => s.activity_id == null)
-        .sort((a, b) => sessionDate(b).getTime() - sessionDate(a).getTime()),
+        .sort(byDateDesc),
     [sessions]
   );
+
+  const selected = activities.find((a) => a.id === selectedId) ?? null;
+
+  const handleUpdated = (updated: Activity) =>
+    setActivities((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+  const handleDeleted = (id: number) => {
+    setSelectedId(null);
+    setActivities((prev) => prev.filter((a) => a.id !== id));
+    onSessionsChanged?.();
+  };
 
   const handleCreate = async () => {
     const title = newTitle.trim();
@@ -304,13 +299,29 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
                 <ActivityCard
                   key={a.id}
                   activity={a}
-                  onClick={onActivityClick ? () => onActivityClick(a) : undefined}
+                  onClick={() => setSelectedId(a.id)}
                 />
               ))}
             </Column>
           ))}
         </div>
       )}
+
+      <ActivityDetail
+        activity={selected}
+        sessions={sessions}
+        onClose={() => setSelectedId(null)}
+        onUpdated={handleUpdated}
+        onDeleted={handleDeleted}
+        onResumeSession={
+          onSessionClick
+            ? (s) => {
+                setSelectedId(null);
+                onSessionClick(s);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };
