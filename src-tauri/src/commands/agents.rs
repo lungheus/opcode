@@ -341,6 +341,9 @@ pub fn init_database(app: &AppHandle) -> SqliteResult<Connection> {
         [],
     )?;
 
+    // Fork: tabelle per Attività e metadati sessione
+    super::activities::init_activities_tables(&conn)?;
+
     Ok(conn)
 }
 

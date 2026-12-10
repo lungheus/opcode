@@ -1,0 +1,75 @@
+# Piano: Attività, Stato e Riepiloghi
+
+## Obiettivo
+In Claude Desktop, con tanti progetti e tante chat, le sessioni di Claude Code diventano ingestibili. Questo fork le organizza così:
+
+**Progetto → Attività → Sessioni**
+
+- **Attività**: un filone di lavoro dentro un progetto (es. "Refactor login"), che raccoglie più sessioni.
+- **Stato** dell'attività: `todo` (da fare), `in_progress` (in corso), `waiting` (in attesa), `done` (chiusa).
+- **Riepilogo** automatico per sessione e per attività: obiettivo, fatto, da fare, file toccati, stato suggerito.
+
+## Modello dati (in `agents.db`)
+```sql
+CREATE TABLE IF NOT EXISTS activities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL,          -- nome cartella in ~/.claude/projects
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'todo',
+  summary TEXT,                      -- JSON del riepilogo aggregato
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS session_meta (
+  session_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL,
+  custom_title TEXT,
+  summary TEXT,                      -- JSON del riepilogo della sessione
+  jsonl_mtime INTEGER                -- per sapere quando rigenerare il riepilogo
+);
+```
+
+Formato JSON del riepilogo:
+```json
+{ "obiettivo": "", "fatto": [], "da_fare": [], "file_toccati": [], "stato_suggerito": "in_progress" }
+```
+
+## Passi
+
+### Fase 1: Attività manuali
+- [x] **1.1** Tabelle `activities` e `session_meta` in `init_database()`
+- [ ] **1.2** Nuovo `src-tauri/src/commands/activities.rs` con i comandi `list_activities(project_id)`, `create_activity`, `rename_activity`, `delete_activity`, `update_activity_status`, `assign_session(session_id, activity_id | null)`. Registrali in `commands/mod.rs` e in `main.rs`.
+- [ ] **1.3** Estendere `Session` (in `claude.rs`) con `git_branch: Option<String>` (dal campo `gitBranch` dei JSONL), `activity_id: Option<i64>` e `custom_title: Option<String>` (da `session_meta`)
+- [ ] **1.4** Wrapper in `src/lib/api.ts` e tipi TS aggiornati
+
+### Fase 2: UI
+- [ ] **2.1** `src/components/ActivityBoard.tsx`: kanban a 4 colonne per stato più una colonna "Non assegnate". Ogni card attività mostra titolo, numero di sessioni, data dell'ultimo aggiornamento e un estratto del riepilogo.
+- [ ] **2.2** Dettaglio attività: riepilogo completo, elenco delle sessioni (ciascuna con "Riprendi"), cambio stato, rinomina
+- [ ] **2.3** Assegnare una sessione a un'attività con drag & drop o con un menu
+- [ ] **2.4** In `TabContent.tsx`: interruttore tra la vista "Attività" (default) e la vista "Sessioni" originale
+
+### Fase 3: Riepiloghi automatici
+- [ ] **3.1** `summarize_session(session_id)`: estrae dal JSONL i messaggi user/assistant (testo, troncato), lancia `claude -p --output-format json` con un prompt che chiede il JSON del riepilogo e salva il risultato in `session_meta`. Salta se `jsonl_mtime` non è cambiato.
+- [ ] **3.2** `summarize_activity(activity_id)`: unisce i riepiloghi delle sessioni dell'attività in quello dell'attività
+- [ ] **3.3** Coda in background: all'apertura di un progetto riassume le sessioni nuove o modificate, una per volta, con l'avanzamento mostrato in UI
+- [ ] **3.4** Lo stato suggerito si mostra come badge, ma lo stato reale lo cambia solo l'utente
+
+### Fase 4: Raggruppamento automatico
+- [ ] **4.1** Le sessioni non assegnate con lo stesso `git_branch` di un'attività esistente le vengono proposte
+- [ ] **4.2** Pulsante "Suggerisci attività": Claude propone un'assegnazione per ogni sessione non assegnata (attività esistente o nuova). L'utente conferma o scarta.
+
+### Fase 5: Nuova sessione con contesto
+- [ ] **5.1** Pulsante "Nuova sessione in questa attività": avvia `executeClaudeCode` nel progetto con un primo prompt che contiene titolo e riepilogo dell'attività, poi collega la nuova sessione all'attività
+
+## Fuori scope (per ora)
+- La modalità web (`web_server.rs`)
+- Spostare attività tra progetti
+- La sincronizzazione tra più PC
+
+## Diario
+<!-- Claude Code: una riga per ogni passo completato o decisione presa. Formato: AAAA-MM-GG – passo – nota -->
+- 2026-12-10 – 1.1 – Schema in nuovo `commands/activities.rs` (`init_activities_tables`), richiamato con una riga a fine `init_database()`. Aggiunti indici su `project_id`/`activity_id` e trigger `updated_at` su `activities` (scatta solo se `updated_at` non è già stato impostato). Test unitario con DB in memoria.
+- 2026-12-10 – 1.1 – Nota: `PRAGMA foreign_keys` non è attivo nel DB esistente, quindi `ON DELETE SET NULL` non scatta da solo: `delete_activity` (1.2) dovrà azzerare esplicitamente `session_meta.activity_id`. Non lo attivo globalmente per non cambiare il comportamento di `agent_runs`.
+- 2026-12-10 – 1.1 – Bun non è installato su questa macchina: verificato con `cargo check` + `cargo test` (con `dist/index.html` segnaposto temporaneo, poi rimosso); `tsc` non eseguito (nessuna modifica TS).
