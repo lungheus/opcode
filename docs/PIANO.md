@@ -42,7 +42,7 @@ Formato JSON del riepilogo:
 - [x] **1.1** Tabelle `activities` e `session_meta` in `init_database()`
 - [x] **1.2** Nuovo `src-tauri/src/commands/activities.rs` con i comandi `list_activities(project_id)`, `create_activity`, `rename_activity`, `delete_activity`, `update_activity_status`, `assign_session(session_id, activity_id | null)`. Registrali in `commands/mod.rs` e in `main.rs`.
 - [x] **1.3** Estendere `Session` (in `claude.rs`) con `git_branch: Option<String>` (dal campo `gitBranch` dei JSONL), `activity_id: Option<i64>` e `custom_title: Option<String>` (da `session_meta`)
-- [ ] **1.4** Wrapper in `src/lib/api.ts` e tipi TS aggiornati
+- [x] **1.4** Wrapper in `src/lib/api.ts` e tipi TS aggiornati
 
 ### Fase 2: UI
 - [ ] **2.1** `src/components/ActivityBoard.tsx`: kanban a 4 colonne per stato più una colonna "Non assegnate". Ogni card attività mostra titolo, numero di sessioni, data dell'ultimo aggiornamento e un estratto del riepilogo.
@@ -78,3 +78,4 @@ Formato JSON del riepilogo:
 - 2026-12-10 – 1.3 – `Session` ha 3 nuovi campi (`#[serde(default)]`). `get_project_sessions` mantiene la firma perché la chiama anche `web_server.rs`, che non va toccato. Il percorso di `agents.db` lo registra `init_activities_tables` in un `OnceLock`; `enrich_sessions` apre una connessione in sola lettura e legge `session_meta`. Senza DB (modalità web) i campi restano `null`. In `claude.rs` ci sono solo i campi più 2 righe d'aggancio.
 - 2026-12-10 – 1.3 – `git_branch`: primo `gitBranch` non vuoto nelle prime 50 righe del JSONL, per non leggere file grandi. Il valore resta grezzo: può essere `HEAD` (detached). Ignorarlo nel raggruppamento è compito della fase 4.1.
 - 2026-12-10 – 1.4 – Tipi e wrapper nel nuovo `src/lib/activitiesApi.ts` (`Activity`, `ActivityStatus`, `ActivitySummary`, `parseActivitySummary`, `activitiesApi`). In `api.ts` ci sono solo i 3 campi di `Session` (`?: T | null`), l'import/re-export e `...activitiesApi` in fondo all'oggetto `api`: si chiamano come `api.listActivities(...)`. Argomenti in camelCase, come vuole Tauri. **Checkbox non spuntata**: verificato solo con `tsc --strict` isolato sul nuovo file (stub di `apiAdapter`). Manca `bun run check` sul progetto intero, perché Bun e `node_modules` non sono installati.
+- 2026-12-10 – 1.4 – Installato Bun 1.4.5 con scoop, poi `bun install` e `bun run build` (serve `dist/` per `cargo check`). `bun run check` verde, passo chiuso. `bun install` riallinea `bun.lock` alle `optionalDependencies` Linux già presenti in upstream: modifica non committata (ripristinata) per non divergere da upstream. Ricorda: dopo un clone pulito serve `bun run build` prima di `bun run check`.
