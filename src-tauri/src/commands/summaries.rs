@@ -194,6 +194,11 @@ Scrivi in italiano, in modo conciso. Conversazione:",
 
 /// Dall'output `--output-format json` di `claude -p` al riepilogo normalizzato.
 pub fn parse_claude_output(stdout: &str) -> Result<SummaryData, String> {
+    parse_summary_text(&claude_result_text(stdout)?)
+}
+
+/// Testo della risposta (`result`) dall'output `--output-format json`.
+pub(crate) fn claude_result_text(stdout: &str) -> Result<String, String> {
     let envelope: Value = serde_json::from_str(stdout.trim())
         .map_err(|e| format!("Output di claude non valido: {}", e))?;
     if envelope.get("is_error").and_then(Value::as_bool) == Some(true) {
@@ -203,21 +208,26 @@ pub fn parse_claude_output(stdout: &str) -> Result<SummaryData, String> {
             .unwrap_or("errore sconosciuto");
         return Err(format!("claude ha restituito un errore: {}", msg));
     }
-    let text = envelope
+    envelope
         .get("result")
         .and_then(Value::as_str)
-        .ok_or("Nessun campo 'result' nell'output di claude")?;
-    parse_summary_text(text)
+        .map(str::to_string)
+        .ok_or_else(|| "Nessun campo 'result' nell'output di claude".to_string())
 }
 
-/// Estrae l'oggetto JSON dal testo (tollera ```json e testo attorno).
-pub fn parse_summary_text(text: &str) -> Result<SummaryData, String> {
+/// L'oggetto JSON nel testo (tollera ```json e testo attorno).
+pub(crate) fn extract_json_object(text: &str) -> Result<&str, String> {
     let start = text.find('{').ok_or("Nessun JSON nella risposta")?;
     let end = text.rfind('}').ok_or("Nessun JSON nella risposta")?;
     if end < start {
         return Err("JSON non valido nella risposta".into());
     }
-    let mut data: SummaryData = serde_json::from_str(&text[start..=end])
+    Ok(&text[start..=end])
+}
+
+/// Estrae e normalizza il riepilogo dal testo della risposta.
+pub fn parse_summary_text(text: &str) -> Result<SummaryData, String> {
+    let mut data: SummaryData = serde_json::from_str(extract_json_object(text)?)
         .map_err(|e| format!("Riepilogo non valido: {}", e))?;
     if !ACTIVITY_STATUSES.contains(&data.stato_suggerito.as_str()) {
         data.stato_suggerito = "in_progress".into();
@@ -233,7 +243,7 @@ pub fn parse_summary_text(text: &str) -> Result<SummaryData, String> {
 
 /// Cartella fissa da cui lanciare `claude -p`: niente CLAUDE.md di progetto
 /// e una sola voce (vuota) in ~/.claude/projects.
-fn summary_workdir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn summary_workdir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -243,7 +253,7 @@ fn summary_workdir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-async fn run_claude(claude_path: &str, workdir: &Path, prompt: &str, input: &str) -> Result<String, String> {
+pub(crate) async fn run_claude(claude_path: &str, workdir: &Path, prompt: &str, input: &str) -> Result<String, String> {
     let mut std_cmd = crate::claude_binary::create_command_with_env(claude_path);
     std_cmd
         .arg("-p")
@@ -355,10 +365,10 @@ fn session_jsonl_path(project_id: &str, session_id: &str) -> Result<PathBuf, Str
         .join(format!("{}.jsonl", session_id)))
 }
 
-struct InFlightGuard(String);
+pub(crate) struct InFlightGuard(String);
 
 impl InFlightGuard {
-    fn acquire(session_id: &str) -> Option<Self> {
+    pub(crate) fn acquire(session_id: &str) -> Option<Self> {
         let mut guard = IN_FLIGHT.lock().ok()?;
         let set = guard.get_or_insert_with(HashSet::new);
         set.insert(session_id.to_string())

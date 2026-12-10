@@ -299,6 +299,7 @@ fn main() {
             commands::summaries::summarize_session,
             commands::summaries::summarize_activity,
             commands::summaries::sessions_needing_summary,
+            commands::suggestions::suggest_activities,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -3,7 +3,8 @@
  * 4 colonne per stato più "Non assegnate" con le sessioni senza attività.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, GitBranch, Layers, Loader2, MessageSquare, Plus, X } from "lucide-react";
+import { Check, GitBranch, Layers, Loader2, MessageSquare, Plus, Sparkles, X } from "lucide-react";
+import { ActivitySuggestionsDialog } from "@/components/ActivitySuggestionsDialog";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,7 @@ import {
   parseActivitySummary,
   type Activity,
   type ActivityStatus,
+  type ActivitySuggestion,
   type Session,
 } from "@/lib/api";
 import {
@@ -324,6 +326,29 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
     [effectiveSessions, proposals]
   );
 
+  // --- Suggerimenti di Claude (passo 4.2) ---
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestions, setSuggestions] = useState<ActivitySuggestion[] | null>(null);
+
+  const requestSuggestions = async () => {
+    setSuggesting(true);
+    setError(null);
+    try {
+      setSuggestions(await api.suggestActivities(projectId));
+    } catch (err) {
+      setError(`Impossibile ottenere i suggerimenti: ${err}`);
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  const handleSuggestionsApplied = async (assigned: Record<string, number>) => {
+    setSuggestions(null);
+    setOverrides((prev) => ({ ...prev, ...assigned }));
+    await loadActivities(true);
+    onSessionsChanged?.();
+  };
+
   const selected = activities.find((a) => a.id === selectedId) ?? null;
 
   const handleUpdated = (updated: Activity) =>
@@ -377,18 +402,36 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
             title="Non assegnate"
             count={unassigned.length}
             action={
-              singleProposals.length > 0 ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-caption"
-                  title="Assegna ogni sessione all'attività con lo stesso branch git"
-                  onClick={acceptAllProposals}
-                >
-                  <Check className="h-3.5 w-3.5 mr-1" />
-                  Accetta {singleProposals.length}
-                </Button>
-              ) : undefined
+              <div className="flex items-center">
+                {singleProposals.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-caption"
+                    title="Assegna ogni sessione all'attività con lo stesso branch git"
+                    onClick={acceptAllProposals}
+                  >
+                    <Check className="h-3.5 w-3.5 mr-1" />
+                    Accetta {singleProposals.length}
+                  </Button>
+                )}
+                {unassigned.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    title="Suggerisci attività (Claude propone, tu confermi)"
+                    disabled={suggesting}
+                    onClick={requestSuggestions}
+                  >
+                    {suggesting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                  </Button>
+                )}
+              </div>
             }
           >
             {unassigned.length === 0 && (
@@ -473,6 +516,15 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
           ))}
         </div>
       )}
+
+      <ActivitySuggestionsDialog
+        projectId={projectId}
+        suggestions={suggestions}
+        sessions={effectiveSessions}
+        activities={activities}
+        onClose={() => setSuggestions(null)}
+        onApplied={handleSuggestionsApplied}
+      />
 
       <ActivityDetail
         activity={selected}

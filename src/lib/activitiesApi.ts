@@ -75,7 +75,26 @@ export interface ActivitySummaryResult {
   sessions_summarized: number;
 }
 
+/** Proposta di Claude per una sessione non assegnata (passo 4.2) */
+export interface ActivitySuggestion {
+  session_id: string;
+  /** Attività esistente proposta */
+  activity_id: number | null;
+  /** Oppure titolo di una nuova attività (uguale per le sessioni da raggruppare) */
+  new_title: string | null;
+}
+
 export const activitiesApi = {
+  /** Chiede a Claude un'assegnazione per le sessioni non assegnate. Non scrive nulla. */
+  async suggestActivities(projectId: string): Promise<ActivitySuggestion[]> {
+    try {
+      return await apiCall<ActivitySuggestion[]>('suggest_activities', { projectId });
+    } catch (error) {
+      console.error('Failed to suggest activities:', error);
+      throw error;
+    }
+  },
+
   /** Id delle sessioni nuove o modificate dall'ultimo riepilogo, dalla più recente */
   async sessionsNeedingSummary(projectId: string): Promise<string[]> {
     try {
