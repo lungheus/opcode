@@ -5,4 +5,5 @@ pub mod mcp;
 pub mod proxy;
 pub mod slash_commands;
 pub mod storage;
+pub mod summaries;
 pub mod usage;

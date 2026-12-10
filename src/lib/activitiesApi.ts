@@ -56,7 +56,28 @@ export function parseActivitySummary(summary: string | null | undefined): Activi
   }
 }
 
+export interface SessionSummaryResult {
+  session_id: string;
+  /** JSON del riepilogo: usa `parseActivitySummary` */
+  summary: string | null;
+  /** true se rigenerato, false se il JSONL non era cambiato */
+  updated: boolean;
+}
+
 export const activitiesApi = {
+  /**
+   * Riassume una sessione con `claude -p` (modello economico) e salva il risultato.
+   * Se il JSONL non è cambiato restituisce il riepilogo salvato, salvo `force`.
+   */
+  async summarizeSession(projectId: string, sessionId: string, force = false): Promise<SessionSummaryResult> {
+    try {
+      return await apiCall<SessionSummaryResult>('summarize_session', { projectId, sessionId, force });
+    } catch (error) {
+      console.error('Failed to summarize session:', error);
+      throw error;
+    }
+  },
+
   /** Attività di un progetto, ordinate per posizione */
   async listActivities(projectId: string): Promise<Activity[]> {
     try {
