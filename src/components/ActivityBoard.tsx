@@ -26,7 +26,9 @@ import {
   parseSqliteDate,
   sessionDate,
   sessionTitle,
+  suggestedStatus,
 } from "@/lib/activityUtils";
+import { SuggestedStatusBadge } from "@/components/SuggestedStatusBadge";
 import { ActivityDetail } from "@/components/ActivityDetail";
 import { SessionAssignMenu } from "@/components/SessionAssignMenu";
 
@@ -62,6 +64,7 @@ const ActivityCard: React.FC<{ activity: Activity; onClick?: () => void }> = ({
   onClick,
 }) => {
   const excerpt = summaryExcerpt(activity);
+  const suggested = suggestedStatus(activity);
   return (
     <Card
       className={cn(
@@ -70,7 +73,10 @@ const ActivityCard: React.FC<{ activity: Activity; onClick?: () => void }> = ({
       )}
       onClick={onClick}
     >
-      <p className="text-body-small font-medium break-words">{activity.title}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-body-small font-medium break-words min-w-0">{activity.title}</p>
+        {suggested && <SuggestedStatusBadge status={suggested} className="shrink-0" />}
+      </div>
       {excerpt ? (
         <p className="text-caption text-muted-foreground line-clamp-3 mt-1">{excerpt}</p>
       ) : (

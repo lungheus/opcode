@@ -38,7 +38,9 @@ import {
   parseSqliteDate,
   sessionDate,
   sessionTitle,
+  suggestedStatus,
 } from "@/lib/activityUtils";
+import { SuggestedStatusBadge } from "@/components/SuggestedStatusBadge";
 
 interface ActivityDetailProps {
   /** Attività da mostrare; `null` chiude il dialog */
@@ -109,6 +111,7 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
   );
 
   const summary = parseActivitySummary(activity?.summary);
+  const suggested = activity ? suggestedStatus(activity) : null;
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -215,6 +218,21 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
                   ))}
                 </SelectContent>
               </Select>
+              {suggested && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-caption text-muted-foreground">Suggerito</span>
+                  <SuggestedStatusBadge status={suggested} />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2"
+                    disabled={busy}
+                    onClick={() => changeStatus(suggested)}
+                  >
+                    Applica
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* Riepilogo */}

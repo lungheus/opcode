@@ -2,7 +2,16 @@
  * Fork: funzioni condivise dai componenti delle Attività.
  */
 import { truncateText, getFirstLine } from "@/lib/date-utils";
-import type { ActivityStatus, Session } from "@/lib/api";
+import { parseActivitySummary, type Activity, type ActivityStatus, type Session } from "@/lib/api";
+
+/**
+ * Stato suggerito dal riepilogo, solo se diverso da quello reale.
+ * È un suggerimento: lo stato reale lo cambia solo l'utente.
+ */
+export function suggestedStatus(activity: Activity): ActivityStatus | null {
+  const s = parseActivitySummary(activity.summary)?.stato_suggerito;
+  return s && s !== activity.status ? s : null;
+}
 
 export const ACTIVITY_STATUS_LABELS: Record<ActivityStatus, string> = {
   todo: "Da fare",
