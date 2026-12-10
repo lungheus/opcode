@@ -47,7 +47,7 @@ Formato JSON del riepilogo:
 ### Fase 2: UI
 - [x] **2.1** `src/components/ActivityBoard.tsx`: kanban a 4 colonne per stato più una colonna "Non assegnate". Ogni card attività mostra titolo, numero di sessioni, data dell'ultimo aggiornamento e un estratto del riepilogo.
 - [x] **2.2** Dettaglio attività: riepilogo completo, elenco delle sessioni (ciascuna con "Riprendi"), cambio stato, rinomina
-- [ ] **2.3** Assegnare una sessione a un'attività con drag & drop o con un menu
+- [x] **2.3** Assegnare una sessione a un'attività con drag & drop o con un menu
 - [ ] **2.4** In `TabContent.tsx`: interruttore tra la vista "Attività" (default) e la vista "Sessioni" originale
 
 ### Fase 3: Riepiloghi automatici
@@ -83,3 +83,5 @@ Formato JSON del riepilogo:
 - 2026-12-10 – 2.1 – Aggiunto un pulsante "+" nella colonna "Da fare" per creare un'attività (input inline, Invio/Esc): nessun passo del piano prevedeva la creazione da UI. Il componente non è ancora montato (passo 2.4), quindi non è stato provato a schermo.
 - 2026-12-10 – 2.2 – `ActivityDetail.tsx` è un dialog shadcn aperto cliccando una card. Contiene: rinomina inline (matita, Invio/Esc), stato con Select, riepilogo completo (obiettivo, fatto, da fare, file toccati, stato suggerito), sessioni dell'attività dalla più recente con "Riprendi" (usa `onSessionClick` della board, cioè la stessa apertura di `SessionList`). Aggiunto anche "Elimina attività" con conferma in due click. Le funzioni condivise sono ora in `src/lib/activityUtils.ts`.
 - 2026-12-10 – 2.2 – `ActivityBoard`: tolta la prop `onActivityClick` (il dettaglio lo gestisce la board), aggiunta `onSessionsChanged`, chiamata dopo un'eliminazione perché il genitore ricarichi le sessioni. Verrà collegata al passo 2.4.
+- 2026-12-10 – 2.3 – Solo menu, niente drag & drop: su Windows WebView2 non emette gli eventi HTML5 di DnD mentre `dragDropEnabled` di Tauri è attivo (default), e serve per trascinare file nella chat (`FloatingPromptInput`). Nuovo `SessionAssignMenu.tsx` (icona cartella): "Assegna a" / "Sposta in" con le altre attività ordinate per stato, più "Togli dall'attività". Si trova sulle card delle sessioni non assegnate e su ogni sessione nel dettaglio. I click nel menu non arrivano alla card (niente apertura accidentale della sessione).
+- 2026-12-10 – 2.3 – La board applica subito le assegnazioni con una mappa locale `overrides` (azzerata quando il genitore passa nuove `sessions`), ricarica le attività in silenzio per i conteggi e chiama `onSessionsChanged`. Anche l'eliminazione di un'attività aggiorna subito le sessioni.

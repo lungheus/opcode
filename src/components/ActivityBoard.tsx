@@ -28,6 +28,7 @@ import {
   sessionTitle,
 } from "@/lib/activityUtils";
 import { ActivityDetail } from "@/components/ActivityDetail";
+import { SessionAssignMenu } from "@/components/SessionAssignMenu";
 
 /** Quante sessioni non assegnate mostrare prima di "Mostra altre" */
 const UNASSIGNED_PAGE = 30;
@@ -84,10 +85,12 @@ const ActivityCard: React.FC<{ activity: Activity; onClick?: () => void }> = ({
   );
 };
 
-const SessionCard: React.FC<{ session: Session; onClick?: () => void }> = ({
-  session,
-  onClick,
-}) => (
+const SessionCard: React.FC<{
+  session: Session;
+  activities: Activity[];
+  onAssign: (session: Session, activityId: number | null) => void;
+  onClick?: () => void;
+}> = ({ session, activities, onAssign, onClick }) => (
   <Card
     className={cn(
       "p-3 transition-all duration-200",
@@ -95,7 +98,10 @@ const SessionCard: React.FC<{ session: Session; onClick?: () => void }> = ({
     )}
     onClick={onClick}
   >
-    <p className="text-caption line-clamp-2 break-words">{sessionTitle(session)}</p>
+    <div className="flex items-start gap-1">
+      <p className="flex-1 text-caption line-clamp-2 break-words">{sessionTitle(session)}</p>
+      <SessionAssignMenu session={session} activities={activities} onAssign={onAssign} />
+    </div>
     <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t text-caption text-muted-foreground">
       <span className="shrink-0">{formatDate(sessionDate(session))}</span>
       {displayBranch(session) && (
@@ -149,21 +155,54 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   const [newTitle, setNewTitle] = useState("");
   const [unassignedLimit, setUnassignedLimit] = useState(UNASSIGNED_PAGE);
 
-  const loadActivities = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      setActivities(await api.listActivities(projectId));
-    } catch (err) {
-      setError(`Impossibile caricare le attività: ${err}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
+  /**
+   * Assegnazioni fatte qui e non ancora riflesse in `sessions`
+   * (si azzerano quando il genitore ricarica le sessioni).
+   */
+  const [overrides, setOverrides] = useState<Record<string, number | null>>({});
+
+  const loadActivities = useCallback(
+    async (silent = false) => {
+      try {
+        if (!silent) setLoading(true);
+        setError(null);
+        setActivities(await api.listActivities(projectId));
+      } catch (err) {
+        setError(`Impossibile caricare le attività: ${err}`);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [projectId]
+  );
 
   useEffect(() => {
     loadActivities();
   }, [loadActivities]);
+
+  useEffect(() => {
+    setOverrides({});
+  }, [sessions]);
+
+  const effectiveSessions = useMemo(
+    () =>
+      sessions.map((s) =>
+        s.id in overrides ? { ...s, activity_id: overrides[s.id] } : s
+      ),
+    [sessions, overrides]
+  );
+
+  const handleAssign = async (session: Session, activityId: number | null) => {
+    try {
+      setError(null);
+      await api.assignSession(session.id, activityId);
+      setOverrides((prev) => ({ ...prev, [session.id]: activityId }));
+      await loadActivities(true); // aggiorna i conteggi
+      onSessionsChanged?.();
+    } catch (err) {
+      setError(`Impossibile assegnare la sessione: ${err}`);
+    }
+  };
 
   const byStatus = useMemo(() => {
     const groups: Record<ActivityStatus, Activity[]> = {
@@ -178,10 +217,10 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
 
   const unassigned = useMemo(
     () =>
-      sessions
+      effectiveSessions
         .filter((s) => s.activity_id == null)
         .sort(byDateDesc),
-    [sessions]
+    [effectiveSessions]
   );
 
   const selected = activities.find((a) => a.id === selectedId) ?? null;
@@ -192,6 +231,12 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   const handleDeleted = (id: number) => {
     setSelectedId(null);
     setActivities((prev) => prev.filter((a) => a.id !== id));
+    // Le sessioni dell'attività tornano non assegnate
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const s of effectiveSessions) if (s.activity_id === id) next[s.id] = null;
+      return next;
+    });
     onSessionsChanged?.();
   };
 
@@ -237,6 +282,8 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
               <SessionCard
                 key={s.id}
                 session={s}
+                activities={activities}
+                onAssign={handleAssign}
                 onClick={onSessionClick ? () => onSessionClick(s) : undefined}
               />
             ))}
@@ -309,7 +356,9 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
 
       <ActivityDetail
         activity={selected}
-        sessions={sessions}
+        activities={activities}
+        sessions={effectiveSessions}
+        onAssign={handleAssign}
         onClose={() => setSelectedId(null)}
         onUpdated={handleUpdated}
         onDeleted={handleDeleted}

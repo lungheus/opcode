@@ -21,6 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { SessionAssignMenu } from "@/components/SessionAssignMenu";
 import {
   api,
   parseActivitySummary,
@@ -42,8 +43,12 @@ import {
 interface ActivityDetailProps {
   /** Attività da mostrare; `null` chiude il dialog */
   activity: Activity | null;
+  /** Tutte le attività del progetto (per "Sposta in") */
+  activities: Activity[];
   /** Tutte le sessioni del progetto: si filtrano quelle dell'attività */
   sessions: Session[];
+  /** Sposta o toglie una sessione */
+  onAssign: (session: Session, activityId: number | null) => void;
   onClose: () => void;
   /** Dopo rinomina o cambio stato */
   onUpdated: (activity: Activity) => void;
@@ -73,7 +78,9 @@ const SummaryList: React.FC<{ title: string; items: string[]; mono?: boolean }> 
 
 export const ActivityDetail: React.FC<ActivityDetailProps> = ({
   activity,
+  activities,
   sessions,
+  onAssign,
   onClose,
   onUpdated,
   onDeleted,
@@ -263,6 +270,12 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
                             )}
                           </p>
                         </div>
+                        <SessionAssignMenu
+                          session={s}
+                          activities={activities}
+                          onAssign={onAssign}
+                          className="h-8 w-8"
+                        />
                         {onResumeSession && (
                           <Button size="sm" variant="outline" onClick={() => onResumeSession(s)}>
                             <Play className="h-3.5 w-3.5 mr-1" />
