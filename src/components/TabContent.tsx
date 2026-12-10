@@ -217,6 +217,7 @@ const TabPanel: React.FC<TabPanelProps> = ({ tab, isActive }) => {
                         }}
                         sessions={sessions}
                         projectPath={selectedProject.path}
+                        onNewSession={handleNewSession}
                         onSessionClick={(session) => {
                           // Update current tab to show the selected session
                           updateTab(tab.id, {

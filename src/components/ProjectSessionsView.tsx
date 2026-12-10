@@ -10,7 +10,8 @@ import { ActivityBoard } from "@/components/ActivityBoard";
 import { SummaryQueueStatus } from "@/components/SummaryQueueStatus";
 import { useSummaryQueue } from "@/hooks/useSummaryQueue";
 import { cn } from "@/lib/utils";
-import type { ClaudeMdFile, Session } from "@/lib/api";
+import type { Activity, ClaudeMdFile, Session } from "@/lib/api";
+import { launchActivitySession } from "@/lib/activityLaunch";
 
 type ViewMode = "activities" | "sessions";
 
@@ -32,6 +33,8 @@ interface ProjectSessionsViewProps {
   onEditClaudeFile?: (file: ClaudeMdFile) => void;
   /** Ricarica le sessioni del progetto (dopo assegnazioni) */
   onReloadSessions?: () => void;
+  /** Apre una chat nuova nel progetto (come "New session") */
+  onNewSession?: () => void;
 }
 
 export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
@@ -41,6 +44,7 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
   onSessionClick,
   onEditClaudeFile,
   onReloadSessions,
+  onNewSession,
 }) => {
   const [mode, setMode] = useState<ViewMode>(loadViewMode);
   // Riepiloghi in background: parte all'apertura del progetto, in entrambe le viste
@@ -66,6 +70,13 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
       new CustomEvent("claude-session-selected", { detail: { session, projectPath } })
     );
     onSessionClick(session);
+  };
+
+  // Passo 5.1: la chat nuova invierà il prompt dell'attività e la sessione verrà collegata
+  const newActivitySession = async (activity: Activity, request: string) => {
+    if (!onNewSession) return;
+    await launchActivitySession(activity, projectPath, request);
+    onNewSession();
   };
 
   const toggle = (value: ViewMode, label: string, Icon: typeof List) => (
@@ -97,6 +108,7 @@ export const ProjectSessionsView: React.FC<ProjectSessionsViewProps> = ({
           onSessionClick={openSession}
           onSessionsChanged={handleSessionsChanged}
           refreshKey={queue.activitiesVersion}
+          onNewActivitySession={onNewSession ? newActivitySession : undefined}
         />
       ) : (
         <SessionList

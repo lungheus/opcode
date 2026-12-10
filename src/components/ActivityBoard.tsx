@@ -52,6 +52,8 @@ interface ActivityBoardProps {
   onSessionsChanged?: () => void;
   /** Quando cambia, ricarica le attività in silenzio (es. nuovi riepiloghi) */
   refreshKey?: number;
+  /** "Nuova sessione" dal dettaglio di un'attività */
+  onNewActivitySession?: (activity: Activity, request: string) => void;
   className?: string;
 }
 
@@ -190,6 +192,7 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
   onSessionClick,
   onSessionsChanged,
   refreshKey,
+  onNewActivitySession,
   className,
 }) => {
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -539,6 +542,14 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
             ? (s) => {
                 setSelectedId(null);
                 onSessionClick(s);
+              }
+            : undefined
+        }
+        onNewSession={
+          onNewActivitySession
+            ? (a, request) => {
+                setSelectedId(null);
+                onNewActivitySession(a, request);
               }
             : undefined
         }

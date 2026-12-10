@@ -3,7 +3,8 @@
  * Riepilogo completo, sessioni con "Riprendi", cambio stato, rinomina, eliminazione.
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, GitBranch, Pencil, Play, Trash2, X } from "lucide-react";
+import { Check, GitBranch, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -58,6 +59,8 @@ interface ActivityDetailProps {
   onDeleted: (id: number) => void;
   /** "Riprendi" su una sessione */
   onResumeSession?: (session: Session) => void;
+  /** "Nuova sessione": avvia Claude con il contesto dell'attività */
+  onNewSession?: (activity: Activity, request: string) => void;
 }
 
 const SummaryList: React.FC<{ title: string; items: string[]; mono?: boolean }> = ({
@@ -87,8 +90,11 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
   onUpdated,
   onDeleted,
   onResumeSession,
+  onNewSession,
 }) => {
   const [editing, setEditing] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [request, setRequest] = useState("");
   const [title, setTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,7 +106,14 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
     setTitle(activity?.title ?? "");
     setConfirmDelete(false);
     setError(null);
+    setComposing(false);
+    setRequest("");
   }, [activity?.id]);
+
+  const startSession = () => {
+    if (!activity || !onNewSession) return;
+    onNewSession(activity, request);
+  };
 
   const activitySessions = useMemo(
     () =>
@@ -263,9 +276,49 @@ export const ActivityDetail: React.FC<ActivityDetailProps> = ({
 
             {/* Sessioni */}
             <section className="space-y-2">
-              <h3 className="text-body-small font-medium">
-                Sessioni <Badge variant="secondary">{activitySessions.length}</Badge>
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-body-small font-medium">
+                  Sessioni <Badge variant="secondary">{activitySessions.length}</Badge>
+                </h3>
+                {onNewSession && !composing && (
+                  <Button size="sm" variant="outline" onClick={() => setComposing(true)}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Nuova sessione
+                  </Button>
+                )}
+              </div>
+              {composing && (
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="text-caption text-muted-foreground">
+                    Claude riceverà titolo e riepilogo dell'attività, seguiti da questa richiesta. Se
+                    la lasci vuota, gli chiedo di verificare lo stato e proporre il prossimo passo.
+                  </p>
+                  <Textarea
+                    autoFocus
+                    rows={3}
+                    value={request}
+                    placeholder="Cosa vuoi fare in questa sessione?"
+                    onChange={(e) => setRequest(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) startSession();
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setComposing(false);
+                      }
+                    }}
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <span className="text-caption text-muted-foreground mr-auto">Ctrl+Invio per avviare</span>
+                    <Button size="sm" variant="ghost" onClick={() => setComposing(false)}>
+                      Annulla
+                    </Button>
+                    <Button size="sm" onClick={startSession}>
+                      <Play className="h-3.5 w-3.5 mr-1" />
+                      Avvia
+                    </Button>
+                  </div>
+                </div>
+              )}
               {activitySessions.length === 0 ? (
                 <p className="text-caption text-muted-foreground/60 italic">
                   Nessuna sessione assegnata

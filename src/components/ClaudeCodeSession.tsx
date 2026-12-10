@@ -16,6 +16,7 @@ import { Popover } from "@/components/ui/popover";
 import { api, type Session } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { listen, type UnlistenFn } from "@/lib/tauriEvents";
+import { takeActivityPrompt } from "@/lib/activityLaunch";
 import { StreamMessage } from "./StreamMessage";
 import { FloatingPromptInput, type FloatingPromptInputRef } from "./FloatingPromptInput";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -453,6 +454,13 @@ export const ClaudeCodeSession: React.FC<ClaudeCodeSessionProps> = ({
       hasActiveSessionRef.current = true;
     }
   };
+
+  // Fork (passo 5.1): una chat nuova avviata da un'attività invia subito il suo prompt
+  useEffect(() => {
+    if (session || !projectPath) return;
+    const activityPrompt = takeActivityPrompt(projectPath);
+    if (activityPrompt) handleSendPrompt(activityPrompt, "sonnet");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Project path selection handled by parent tab controls
 
