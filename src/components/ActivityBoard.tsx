@@ -120,8 +120,8 @@ const Column: React.FC<{
   action?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ title, count, action, children }) => (
-  <div className="flex flex-col min-w-[240px] w-[240px] shrink-0 rounded-lg bg-muted/30 border">
-    <div className="flex items-center justify-between px-3 py-2 border-b">
+  <div className="flex flex-col flex-1 min-w-[210px] rounded-lg bg-muted/30 border">
+    <div className="flex items-center justify-between h-11 px-3 border-b">
       <div className="flex items-center gap-2">
         <span className="text-body-small font-medium">{title}</span>
         <Badge variant="secondary">{count}</Badge>

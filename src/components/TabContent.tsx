@@ -6,7 +6,7 @@ import { Tab } from '@/contexts/TabContext';
 import { Loader2, Plus, ArrowLeft } from 'lucide-react';
 import { api, type Project, type Session, type ClaudeMdFile } from '@/lib/api';
 import { ProjectList } from '@/components/ProjectList';
-import { SessionList } from '@/components/SessionList';
+import { ProjectSessionsView } from '@/components/ProjectSessionsView';
 import { Button } from '@/components/ui/button';
 
 // Lazy load heavy components
@@ -210,7 +210,11 @@ const TabPanel: React.FC<TabPanelProps> = ({ tab, isActive }) => {
 
                     {/* Session List */}
                     {!loading && (
-                      <SessionList
+                      <ProjectSessionsView
+                        projectId={selectedProject.id}
+                        onReloadSessions={() => {
+                          api.getProjectSessions(selectedProject.id).then(setSessions).catch(console.error);
+                        }}
                         sessions={sessions}
                         projectPath={selectedProject.path}
                         onSessionClick={(session) => {
