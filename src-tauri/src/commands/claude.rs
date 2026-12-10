@@ -55,6 +55,15 @@ pub struct Session {
     pub first_message: Option<String>,
     /// Timestamp of the first user message (if available)
     pub message_timestamp: Option<String>,
+    /// Fork: git branch della sessione (campo `gitBranch` del JSONL)
+    #[serde(default)]
+    pub git_branch: Option<String>,
+    /// Fork: attività a cui è assegnata (da `session_meta`)
+    #[serde(default)]
+    pub activity_id: Option<i64>,
+    /// Fork: titolo personalizzato (da `session_meta`)
+    #[serde(default)]
+    pub custom_title: Option<String>,
 }
 
 /// Represents a message entry in the JSONL file
@@ -843,6 +852,9 @@ fn get_project_sessions_blocking(project_id: String) -> Result<Vec<Session>, Str
                     created_at,
                     first_message,
                     message_timestamp,
+                    git_branch: super::activities::read_git_branch(&path),
+                    activity_id: None,
+                    custom_title: None,
                 });
             }
         }
@@ -850,6 +862,9 @@ fn get_project_sessions_blocking(project_id: String) -> Result<Vec<Session>, Str
 
     // Sort sessions by creation time (newest first)
     sessions.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+
+    // Fork: attività e titolo personalizzato da session_meta
+    super::activities::enrich_sessions(&mut sessions, &project_id);
 
     log::info!(
         "Found {} sessions for project {}",

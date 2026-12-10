@@ -41,7 +41,7 @@ Formato JSON del riepilogo:
 ### Fase 1: Attività manuali
 - [x] **1.1** Tabelle `activities` e `session_meta` in `init_database()`
 - [x] **1.2** Nuovo `src-tauri/src/commands/activities.rs` con i comandi `list_activities(project_id)`, `create_activity`, `rename_activity`, `delete_activity`, `update_activity_status`, `assign_session(session_id, activity_id | null)`. Registrali in `commands/mod.rs` e in `main.rs`.
-- [ ] **1.3** Estendere `Session` (in `claude.rs`) con `git_branch: Option<String>` (dal campo `gitBranch` dei JSONL), `activity_id: Option<i64>` e `custom_title: Option<String>` (da `session_meta`)
+- [x] **1.3** Estendere `Session` (in `claude.rs`) con `git_branch: Option<String>` (dal campo `gitBranch` dei JSONL), `activity_id: Option<i64>` e `custom_title: Option<String>` (da `session_meta`)
 - [ ] **1.4** Wrapper in `src/lib/api.ts` e tipi TS aggiornati
 
 ### Fase 2: UI
@@ -75,3 +75,5 @@ Formato JSON del riepilogo:
 - 2026-12-10 – 1.1 – Bun non è installato su questa macchina: verificato con `cargo check` + `cargo test` (con `dist/index.html` segnaposto temporaneo, poi rimosso); `tsc` non eseguito (nessuna modifica TS).
 - 2026-12-10 – 1.2 – Comandi in `activities.rs`, registrati solo in `main.rs` (unico `generate_handler!`; `lib.rs` non ne ha). La logica sta in funzioni `*_db(&Connection)` testate con DB in memoria; i comandi Tauri sono wrapper sottili. `Activity` include `session_count` calcolato, utile per la card del 2.1. `create_activity` accetta uno `status` opzionale e mette l'attività in fondo (`position` = max+1 nel progetto). Rename e cambio stato restituiscono l'`Activity` aggiornata. Titolo trim e non vuoto; stato validato sui 4 valori.
 - 2026-12-10 – 1.2 – `assign_session(session_id, activity_id|null)`: il `project_id` di `session_meta` si prende dall'attività (upsert). Rifiuta se la sessione è già registrata in un altro progetto (spostamento tra progetti fuori scope). Con `null` azzera solo `activity_id` e lascia la riga (titolo e riepilogo restano). `delete_activity` scollega le sessioni in una transazione, poi elimina.
+- 2026-12-10 – 1.3 – `Session` ha 3 nuovi campi (`#[serde(default)]`). `get_project_sessions` mantiene la firma perché la chiama anche `web_server.rs`, che non va toccato. Il percorso di `agents.db` lo registra `init_activities_tables` in un `OnceLock`; `enrich_sessions` apre una connessione in sola lettura e legge `session_meta`. Senza DB (modalità web) i campi restano `null`. In `claude.rs` ci sono solo i campi più 2 righe d'aggancio.
+- 2026-12-10 – 1.3 – `git_branch`: primo `gitBranch` non vuoto nelle prime 50 righe del JSONL, per non leggere file grandi. Il valore resta grezzo: può essere `HEAD` (detached). Ignorarlo nel raggruppamento è compito della fase 4.1.

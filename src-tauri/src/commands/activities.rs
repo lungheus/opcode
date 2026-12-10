@@ -2,11 +2,83 @@
 //!
 //! I dati stanno solo in `agents.db`; i JSONL di Claude Code restano di sola lettura.
 
-use rusqlite::{params, Connection, OptionalExtension, Result as SqliteResult};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Result as SqliteResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tauri::State;
 
 use super::agents::AgentDb;
+use super::claude::Session;
+
+/// Percorso di `agents.db`, registrato da `init_activities_tables`.
+/// Serve per arricchire le sessioni in `get_project_sessions`, la cui firma
+/// non possiamo cambiare (la usa anche `web_server.rs`).
+static META_DB_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Quante righe del JSONL leggere al massimo per trovare `gitBranch`.
+const GIT_BRANCH_SCAN_LINES: usize = 50;
+
+#[derive(Deserialize)]
+struct BranchProbe {
+    #[serde(rename = "gitBranch")]
+    git_branch: Option<String>,
+}
+
+/// Primo `gitBranch` non vuoto nelle prime righe del JSONL (sola lettura).
+pub fn read_git_branch(jsonl_path: &Path) -> Option<String> {
+    let file = std::fs::File::open(jsonl_path).ok()?;
+    BufReader::new(file)
+        .lines()
+        .take(GIT_BRANCH_SCAN_LINES)
+        .filter_map(|l| l.ok())
+        .filter(|l| l.contains("\"gitBranch\""))
+        .filter_map(|l| serde_json::from_str::<BranchProbe>(&l).ok())
+        .filter_map(|p| p.git_branch)
+        .find(|b| !b.is_empty())
+}
+
+/// `session_id -> (activity_id, custom_title)` per un progetto.
+pub fn load_session_meta(
+    conn: &Connection,
+    project_id: &str,
+) -> SqliteResult<HashMap<String, (Option<i64>, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT session_id, activity_id, custom_title FROM session_meta WHERE project_id = ?1",
+    )?;
+    let rows = stmt.query_map(params![project_id], |r| {
+        Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?)))
+    })?;
+    rows.collect()
+}
+
+fn apply_session_meta(
+    sessions: &mut [Session],
+    meta: &HashMap<String, (Option<i64>, Option<String>)>,
+) {
+    for s in sessions.iter_mut() {
+        if let Some((activity_id, custom_title)) = meta.get(&s.id) {
+            s.activity_id = *activity_id;
+            s.custom_title = custom_title.clone();
+        }
+    }
+}
+
+/// Riempie `activity_id` e `custom_title` da `session_meta`.
+/// Se il DB non è disponibile (es. modalità web) lascia i campi a `None`.
+pub fn enrich_sessions(sessions: &mut [Session], project_id: &str) {
+    let Some(path) = META_DB_PATH.get() else {
+        return;
+    };
+    let result = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|conn| load_session_meta(&conn, project_id));
+    match result {
+        Ok(meta) => apply_session_meta(sessions, &meta),
+        Err(e) => log::warn!("Impossibile leggere session_meta: {}", e),
+    }
+}
 
 /// Stati ammessi per un'attività.
 pub const ACTIVITY_STATUSES: [&str; 4] = ["todo", "in_progress", "waiting", "done"];
@@ -258,6 +330,9 @@ pub async fn assign_session(
 /// Crea (se mancano) le tabelle `activities` e `session_meta`.
 /// Migrazione solo additiva: non tocca dati esistenti.
 pub fn init_activities_tables(conn: &Connection) -> SqliteResult<()> {
+    if let Some(p) = conn.path().filter(|p| !p.is_empty()) {
+        let _ = META_DB_PATH.set(PathBuf::from(p));
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS activities (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -397,5 +472,60 @@ mod tests {
             )
             .unwrap();
         assert_eq!(aid, None);
+    }
+
+    fn session(id: &str) -> Session {
+        Session {
+            id: id.into(),
+            project_id: "p".into(),
+            project_path: String::new(),
+            todo_data: None,
+            created_at: 0,
+            first_message: None,
+            message_timestamp: None,
+            git_branch: None,
+            activity_id: None,
+            custom_title: None,
+        }
+    }
+
+    #[test]
+    fn session_meta_is_applied() {
+        let conn = db();
+        let a = create_activity_db(&conn, "p", "A", None).unwrap();
+        assign_session_db(&conn, "s1", Some(a.id)).unwrap();
+        conn.execute(
+            "UPDATE session_meta SET custom_title = 'Titolo' WHERE session_id = 's1'",
+            [],
+        )
+        .unwrap();
+
+        let meta = load_session_meta(&conn, "p").unwrap();
+        let mut sessions = vec![session("s1"), session("s2")];
+        apply_session_meta(&mut sessions, &meta);
+        assert_eq!(sessions[0].activity_id, Some(a.id));
+        assert_eq!(sessions[0].custom_title.as_deref(), Some("Titolo"));
+        assert_eq!(sessions[1].activity_id, None);
+    }
+
+    #[test]
+    fn git_branch_is_read_from_jsonl() {
+        let dir = std::env::temp_dir().join(format!("opcode-act-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.jsonl");
+        std::fs::write(
+            &path,
+            "{\"type\":\"queue-operation\"}\n\
+             {\"type\":\"user\",\"gitBranch\":\"\"}\n\
+             {\"type\":\"user\",\"gitBranch\":\"feat/login\"}\n\
+             {\"type\":\"user\",\"gitBranch\":\"main\"}\n",
+        )
+        .unwrap();
+        assert_eq!(read_git_branch(&path).as_deref(), Some("feat/login"));
+
+        std::fs::write(&path, "{\"type\":\"user\"}\n").unwrap();
+        assert_eq!(read_git_branch(&path), None);
+        assert_eq!(read_git_branch(&dir.join("manca.jsonl")), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
