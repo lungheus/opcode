@@ -64,7 +64,31 @@ export interface SessionSummaryResult {
   updated: boolean;
 }
 
+export interface ActivitySummaryResult {
+  /** Attività aggiornata, con il nuovo `summary` */
+  activity: Activity;
+  /** true se rigenerato, false se i riepiloghi delle sessioni non erano cambiati */
+  updated: boolean;
+  /** Sessioni assegnate all'attività */
+  sessions_total: number;
+  /** Sessioni con un riepilogo, cioè quelle usate */
+  sessions_summarized: number;
+}
+
 export const activitiesApi = {
+  /**
+   * Unisce i riepiloghi delle sessioni dell'attività in quello dell'attività.
+   * Non rigenera se i riepiloghi di partenza non sono cambiati, salvo `force`.
+   */
+  async summarizeActivity(activityId: number, force = false): Promise<ActivitySummaryResult> {
+    try {
+      return await apiCall<ActivitySummaryResult>('summarize_activity', { activityId, force });
+    } catch (error) {
+      console.error('Failed to summarize activity:', error);
+      throw error;
+    }
+  },
+
   /**
    * Riassume una sessione con `claude -p` (modello economico) e salva il risultato.
    * Se il JSONL non è cambiato restituisce il riepilogo salvato, salvo `force`.

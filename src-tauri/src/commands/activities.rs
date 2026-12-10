@@ -369,7 +369,13 @@ pub fn init_activities_tables(conn: &Connection) -> SqliteResult<()> {
             ON session_meta(project_id);
         CREATE INDEX IF NOT EXISTS idx_session_meta_activity
             ON session_meta(activity_id);",
-    )
+    )?;
+
+    // Impronta dei riepiloghi di sessione da cui è nato `activities.summary`
+    // (per non rigenerarlo se non è cambiato nulla). Additiva: ignora l'errore
+    // se la colonna esiste già.
+    let _ = conn.execute("ALTER TABLE activities ADD COLUMN summary_source TEXT", []);
+    Ok(())
 }
 
 #[cfg(test)]

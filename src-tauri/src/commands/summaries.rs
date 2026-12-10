@@ -15,7 +15,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 use tokio::io::AsyncWriteExt;
 
-use super::activities::ACTIVITY_STATUSES;
+use super::activities::{get_activity_db, Activity, ACTIVITY_STATUSES};
 use super::agents::AgentDb;
 
 /// Modello usato per i riepiloghi (economico, basta per riassumere).
@@ -437,6 +437,173 @@ pub async fn summarize_session(
     })
 }
 
+// --- Riepilogo dell'attività (passo 3.2) ---
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ActivitySummaryResult {
+    /// Attività aggiornata (con il nuovo `summary`)
+    pub activity: Activity,
+    /// `true` se il riepilogo è stato rigenerato
+    pub updated: bool,
+    /// Sessioni assegnate all'attività
+    pub sessions_total: usize,
+    /// Sessioni che avevano un riepilogo (quelle usate)
+    pub sessions_summarized: usize,
+}
+
+/// Sessioni dell'attività dalla meno recente: `(session_id, summary)`.
+pub fn activity_session_summaries(
+    conn: &Connection,
+    activity_id: i64,
+) -> rusqlite::Result<Vec<(String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT session_id, summary FROM session_meta
+         WHERE activity_id = ?1
+         ORDER BY COALESCE(jsonl_mtime, 0), session_id",
+    )?;
+    let rows = stmt.query_map(params![activity_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+pub fn activity_summary_source(conn: &Connection, activity_id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT summary_source FROM activities WHERE id = ?1",
+        params![activity_id],
+        |r| r.get(0),
+    )
+}
+
+pub fn store_activity_summary(
+    conn: &Connection,
+    activity_id: i64,
+    summary_json: &str,
+    source: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE activities SET summary = ?1, summary_source = ?2 WHERE id = ?3",
+        params![summary_json, source, activity_id],
+    )?;
+    Ok(())
+}
+
+/// Impronta dei riepiloghi di partenza: se non cambia, non si rigenera.
+pub fn summaries_fingerprint(inputs: &[(String, String)]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    inputs.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn build_merge_prompt() -> String {
+    format!(
+        "Riceverai i riepiloghi JSON di più sessioni di Claude Code che appartengono alla stessa attività, \
+in ordine cronologico (dalla più vecchia alla più recente). Uniscili in un unico riepilogo dell'attività. \
+Rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo e senza blocchi di codice, con esattamente questi campi:\n\
+{{\"obiettivo\": string, \"fatto\": string[], \"da_fare\": string[], \"file_toccati\": string[], \"stato_suggerito\": string}}\n\
+- obiettivo: una frase sull'obiettivo complessivo dell'attività.\n\
+- fatto: punti brevi, senza ripetizioni, su ciò che è stato completato in tutte le sessioni.\n\
+- da_fare: solo ciò che è ancora aperto. Togli quello che una sessione successiva ha completato.\n\
+- file_toccati: unione dei file, senza duplicati.\n\
+- stato_suggerito: uno tra {}, in base alla situazione più recente.\n\
+Scrivi in italiano, in modo conciso. Riepiloghi:",
+        ACTIVITY_STATUSES
+            .iter()
+            .map(|s| format!("\"{}\"", s))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+fn build_merge_input(summaries: &[(String, String)]) -> String {
+    summaries
+        .iter()
+        .enumerate()
+        .map(|(i, (_, json))| format!("Sessione {}:\n{}", i + 1, json))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Unisce i riepiloghi delle sessioni dell'attività in quello dell'attività.
+/// Con una sola sessione riassunta lo copia; con più sessioni chiede a Claude.
+/// Non rigenera se i riepiloghi di partenza non sono cambiati (salvo `force`).
+#[tauri::command]
+pub async fn summarize_activity(
+    app: AppHandle,
+    db: State<'_, AgentDb>,
+    activity_id: i64,
+    force: Option<bool>,
+) -> Result<ActivitySummaryResult, String> {
+    let (sessions, saved_source, current) = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        let activity = get_activity_db(&conn, activity_id)?;
+        let sessions = activity_session_summaries(&conn, activity_id).map_err(|e| e.to_string())?;
+        let source = activity_summary_source(&conn, activity_id).map_err(|e| e.to_string())?;
+        (sessions, source, activity)
+    };
+
+    let sessions_total = sessions.len();
+    let inputs: Vec<(String, String)> = sessions
+        .into_iter()
+        .filter_map(|(id, s)| s.map(|s| (id, s)))
+        .collect();
+    let sessions_summarized = inputs.len();
+
+    if inputs.is_empty() {
+        return Err(if sessions_total == 0 {
+            "L'attività non ha sessioni assegnate".into()
+        } else {
+            "Nessuna sessione dell'attività ha ancora un riepilogo".into()
+        });
+    }
+
+    let fingerprint = summaries_fingerprint(&inputs);
+    if saved_source.as_deref() == Some(fingerprint.as_str())
+        && current.summary.is_some()
+        && !force.unwrap_or(false)
+    {
+        return Ok(ActivitySummaryResult {
+            activity: current,
+            updated: false,
+            sessions_total,
+            sessions_summarized,
+        });
+    }
+
+    let _guard = InFlightGuard::acquire(&format!("activity:{}", activity_id))
+        .ok_or("Riepilogo di questa attività già in corso")?;
+
+    let summary_json = if inputs.len() == 1 {
+        inputs[0].1.clone()
+    } else {
+        let claude_path = crate::claude_binary::find_claude_binary(&app)?;
+        let workdir = summary_workdir(&app)?;
+        let stdout = run_claude(
+            &claude_path,
+            &workdir,
+            &build_merge_prompt(),
+            &build_merge_input(&inputs),
+        )
+        .await?;
+        let data = parse_claude_output(&stdout)?;
+        serde_json::to_string(&data).map_err(|e| e.to_string())?
+    };
+
+    let activity = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        store_activity_summary(&conn, activity_id, &summary_json, &fingerprint)
+            .map_err(|e| e.to_string())?;
+        get_activity_db(&conn, activity_id)?
+    };
+
+    log::info!("Riepilogo aggiornato per l'attività {}", activity_id);
+    Ok(ActivitySummaryResult {
+        activity,
+        updated: true,
+        sessions_total,
+        sessions_summarized,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,6 +693,64 @@ mod tests {
             .unwrap();
         let data = parse_claude_output(&out).unwrap();
         println!("{}", serde_json::to_string_pretty(&data).unwrap());
+    }
+
+    #[test]
+    fn activity_summaries_order_and_fingerprint() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_activities_tables(&conn).unwrap();
+        init_activities_tables(&conn).unwrap(); // ALTER ripetuto: nessun errore
+        let a = create_activity_db(&conn, "p", "A", None).unwrap();
+        for s in ["s1", "s2", "s3"] {
+            assign_session_db(&conn, s, Some(a.id)).unwrap();
+        }
+        store_summary(&conn, "s1", "p", "{\"obiettivo\":\"recente\"}", 300).unwrap();
+        store_summary(&conn, "s2", "p", "{\"obiettivo\":\"vecchia\"}", 100).unwrap();
+        // s3 senza riepilogo
+
+        let rows = activity_session_summaries(&conn, a.id).unwrap();
+        assert_eq!(rows.len(), 3);
+        let with: Vec<_> = rows.iter().filter(|(_, s)| s.is_some()).map(|(id, _)| id.as_str()).collect();
+        assert_eq!(with, vec!["s2", "s1"]); // dalla meno recente
+
+        let inputs = vec![("s2".to_string(), "a".to_string()), ("s1".to_string(), "b".to_string())];
+        let f1 = summaries_fingerprint(&inputs);
+        assert_eq!(f1, summaries_fingerprint(&inputs));
+        let changed = vec![("s2".to_string(), "a".to_string()), ("s1".to_string(), "c".to_string())];
+        assert_ne!(f1, summaries_fingerprint(&changed));
+
+        assert_eq!(activity_summary_source(&conn, a.id).unwrap(), None);
+        store_activity_summary(&conn, a.id, "{\"obiettivo\":\"x\"}", &f1).unwrap();
+        assert_eq!(activity_summary_source(&conn, a.id).unwrap(), Some(f1));
+        let act = get_activity_db(&conn, a.id).unwrap();
+        assert_eq!(act.summary.as_deref(), Some("{\"obiettivo\":\"x\"}"));
+        assert_eq!(act.session_count, 3);
+
+        let input = build_merge_input(&inputs);
+        assert!(input.starts_with("Sessione 1:\na\n\nSessione 2:\nb"));
+    }
+
+    /// Prova reale del merge di due sessioni. Uso:
+    /// `$env:OPCODE_TEST_JSONL="..."; $env:OPCODE_TEST_JSONL2="..."; cargo test real_activity_merge -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn real_activity_merge() {
+        let workdir = std::env::temp_dir().join("opcode-summaries-test");
+        std::fs::create_dir_all(&workdir).unwrap();
+        let mut inputs = Vec::new();
+        for var in ["OPCODE_TEST_JSONL", "OPCODE_TEST_JSONL2"] {
+            let p = PathBuf::from(std::env::var(var).expect(var));
+            let t = extract_transcript(&p).unwrap();
+            let out = run_claude("claude", &workdir, &build_prompt(), &t).await.unwrap();
+            let data = parse_claude_output(&out).unwrap();
+            println!("--- {}: {}", var, data.obiettivo);
+            inputs.push((var.to_string(), serde_json::to_string(&data).unwrap()));
+        }
+        let out = run_claude("claude", &workdir, &build_merge_prompt(), &build_merge_input(&inputs))
+            .await
+            .unwrap();
+        let merged = parse_claude_output(&out).unwrap();
+        println!("--- unito:\n{}", serde_json::to_string_pretty(&merged).unwrap());
     }
 
     #[test]
