@@ -57,6 +57,39 @@ export function displayBranch(session: Session): string | null {
   return session.git_branch && session.git_branch !== "HEAD" ? session.git_branch : null;
 }
 
+/**
+ * Branch troppo generici per dire a quale attività appartiene una sessione:
+ * `HEAD` (detached o cartella fuori da un repo) e i branch principali.
+ */
+const GENERIC_BRANCHES = new Set(["HEAD", "main", "master", "develop", "dev"]);
+
+/**
+ * Proposte di assegnazione (passo 4.1): per ogni sessione non assegnata,
+ * le attività che hanno già sessioni sullo stesso branch git.
+ * `dismissed` contiene le coppie scartate dall'utente ("sessionId:activityId").
+ */
+export function branchProposals(
+  sessions: Session[],
+  dismissed: Set<string> = new Set()
+): Map<string, number[]> {
+  const byBranch = new Map<string, Set<number>>();
+  for (const s of sessions) {
+    if (s.activity_id == null || !s.git_branch || GENERIC_BRANCHES.has(s.git_branch)) continue;
+    if (!byBranch.has(s.git_branch)) byBranch.set(s.git_branch, new Set());
+    byBranch.get(s.git_branch)!.add(s.activity_id);
+  }
+
+  const proposals = new Map<string, number[]>();
+  for (const s of sessions) {
+    if (s.activity_id != null || !s.git_branch) continue;
+    const ids = [...(byBranch.get(s.git_branch) ?? [])].filter(
+      (id) => !dismissed.has(`${s.id}:${id}`)
+    );
+    if (ids.length > 0) proposals.set(s.id, ids);
+  }
+  return proposals;
+}
+
 export function byDateDesc(a: Session, b: Session): number {
   return sessionDate(b).getTime() - sessionDate(a).getTime();
 }

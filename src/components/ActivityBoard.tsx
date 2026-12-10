@@ -3,7 +3,7 @@
  * 4 colonne per stato più "Non assegnate" con le sessioni senza attività.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { GitBranch, Layers, Loader2, MessageSquare, Plus, X } from "lucide-react";
+import { Check, GitBranch, Layers, Loader2, MessageSquare, Plus, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import {
 import {
   ACTIVITY_STATUS_LABELS,
   STATUS_ORDER,
+  branchProposals,
   byDateDesc,
   displayBranch,
   formatDate,
@@ -97,12 +98,16 @@ const SessionCard: React.FC<{
   session: Session;
   activities: Activity[];
   onAssign: (session: Session, activityId: number | null) => void;
+  /** Attività proposte per branch git (passo 4.1) */
+  proposals?: Activity[];
+  onDismissProposal?: (activityId: number) => void;
   onClick?: () => void;
-}> = ({ session, activities, onAssign, onClick }) => (
+}> = ({ session, activities, onAssign, proposals, onDismissProposal, onClick }) => (
   <Card
     className={cn(
       "p-3 transition-all duration-200",
-      onClick && "cursor-pointer hover:bg-accent/50"
+      onClick && "cursor-pointer hover:bg-accent/50",
+      proposals && proposals.length > 0 && "border-primary/40"
     )}
     onClick={onClick}
   >
@@ -110,6 +115,35 @@ const SessionCard: React.FC<{
       <p className="flex-1 text-caption line-clamp-2 break-words">{sessionTitle(session)}</p>
       <SessionAssignMenu session={session} activities={activities} onAssign={onAssign} />
     </div>
+    {proposals?.map((a) => (
+      <div
+        key={a.id}
+        className="flex items-center gap-1 mt-2 rounded-md bg-primary/5 px-2 py-1 text-caption"
+        title={`Stesso branch git di "${a.title}"`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <GitBranch className="h-3 w-3 shrink-0 text-primary" />
+        <span className="flex-1 min-w-0 truncate">{a.title}</span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-5 w-5 shrink-0"
+          title="Assegna a questa attività"
+          onClick={() => onAssign(session, a.id)}
+        >
+          <Check className="h-3 w-3" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-5 w-5 shrink-0"
+          title="Scarta la proposta"
+          onClick={() => onDismissProposal?.(a.id)}
+        >
+          <X className="h-3 w-3" />
+        </Button>
+      </div>
+    ))}
     <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t text-caption text-muted-foreground">
       <span className="shrink-0">{formatDate(sessionDate(session))}</span>
       {displayBranch(session) && (
@@ -217,6 +251,59 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
     }
   };
 
+  // --- Proposte per branch git (passo 4.1) ---
+  const dismissedKey = `opcode.dismissedProposals.${projectId}`;
+  const [dismissed, setDismissed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(dismissedKey) ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+
+  const dismissProposal = (sessionId: string, activityId: number) => {
+    setDismissed((prev) => {
+      const next = new Set(prev).add(`${sessionId}:${activityId}`);
+      try {
+        localStorage.setItem(dismissedKey, JSON.stringify([...next]));
+      } catch {
+        /* ignora */
+      }
+      return next;
+    });
+  };
+
+  const proposals = useMemo(
+    () => branchProposals(effectiveSessions, dismissed),
+    [effectiveSessions, dismissed]
+  );
+
+  const proposedActivities = (sessionId: string): Activity[] =>
+    (proposals.get(sessionId) ?? [])
+      .map((id) => activities.find((a) => a.id === id))
+      .filter((a): a is Activity => a !== undefined);
+
+  /** Sessioni con una sola proposta: si possono accettare tutte insieme */
+  const singleProposals = [...proposals].filter(([, ids]) => ids.length === 1);
+
+  const acceptAllProposals = async () => {
+    try {
+      setError(null);
+      const assigned: Record<string, number> = {};
+      for (const [sessionId, [activityId]] of singleProposals) {
+        await api.assignSession(sessionId, activityId);
+        assigned[sessionId] = activityId;
+      }
+      setOverrides((prev) => ({ ...prev, ...assigned }));
+      await loadActivities(true);
+      onSessionsChanged?.();
+    } catch (err) {
+      setError(`Impossibile assegnare le sessioni proposte: ${err}`);
+      await loadActivities(true);
+      onSessionsChanged?.();
+    }
+  };
+
   const byStatus = useMemo(() => {
     const groups: Record<ActivityStatus, Activity[]> = {
       todo: [],
@@ -232,8 +319,9 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
     () =>
       effectiveSessions
         .filter((s) => s.activity_id == null)
-        .sort(byDateDesc),
-    [effectiveSessions]
+        // prima le sessioni con una proposta, poi per data
+        .sort((a, b) => Number(proposals.has(b.id)) - Number(proposals.has(a.id)) || byDateDesc(a, b)),
+    [effectiveSessions, proposals]
   );
 
   const selected = activities.find((a) => a.id === selectedId) ?? null;
@@ -285,7 +373,24 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
         </div>
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-2">
-          <Column title="Non assegnate" count={unassigned.length}>
+          <Column
+            title="Non assegnate"
+            count={unassigned.length}
+            action={
+              singleProposals.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-caption"
+                  title="Assegna ogni sessione all'attività con lo stesso branch git"
+                  onClick={acceptAllProposals}
+                >
+                  <Check className="h-3.5 w-3.5 mr-1" />
+                  Accetta {singleProposals.length}
+                </Button>
+              ) : undefined
+            }
+          >
             {unassigned.length === 0 && (
               <p className="text-caption text-muted-foreground/60 italic px-1">
                 Tutte le sessioni sono assegnate
@@ -297,6 +402,8 @@ export const ActivityBoard: React.FC<ActivityBoardProps> = ({
                 session={s}
                 activities={activities}
                 onAssign={handleAssign}
+                proposals={proposedActivities(s.id)}
+                onDismissProposal={(activityId) => dismissProposal(s.id, activityId)}
                 onClick={onSessionClick ? () => onSessionClick(s) : undefined}
               />
             ))}
