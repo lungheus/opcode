@@ -1,8 +1,8 @@
-# Guida d'uso: Attività
+# Guida operativa: Attività
 
-Questo fork di opcode aggiunge un livello tra il progetto e le sessioni di Claude Code: **Progetto → Attività → Sessioni**. Un'attività è un filone di lavoro (una feature, un bug, un'indagine) che raccoglie le sessioni che lo riguardano, con uno stato e un riepilogo scritto automaticamente.
+Procedure passo passo per lavorare con **Progetto → Attività → Sessioni**.
 
-## Avvio
+## 0. Avviare l'app
 
 ```powershell
 bun run build
@@ -12,110 +12,88 @@ bun run build
 bun run tauri dev -- --bin opcode
 ```
 
-L'app usa il frontend compilato in `dist/`: dopo ogni modifica al frontend rifai `bun run build` e riavvia l'app.
+Hai cambiato il frontend? Rifai `bun run build` e riavvia l'app, altrimenti vedi la versione vecchia.
 
-## La board del progetto
+## 1. Prima volta su un progetto: mettere ordine
 
-Apri un progetto dalla lista. In alto c'è l'interruttore **Attività / Sessioni**:
+1. Apri il progetto dalla lista. Se non vedi la board, premi **Attività** in alto a sinistra.
+2. Aspetta che la coda dei riepiloghi finisca: in alto a destra "Riepiloghi sessioni n/N" arriva in fondo e sparisce. Con molte sessioni ci vogliono alcuni minuti; intanto puoi usare l'app.
+3. Premi **✦** nell'intestazione di **Non assegnate**.
+4. Nel dialog "Attività suggerite":
+   - togli la spunta alle sessioni o ai gruppi che non ti convincono;
+   - premi **Applica**.
+5. Controlla le colonne: le attività nuove sono in **Da fare**. Apri ognuna e metti lo stato giusto (passo 4).
+6. Le sessioni rimaste in **Non assegnate** assegnale a mano (passo 3) o lasciale lì se sono domande isolate.
 
-- **Attività** (predefinita): la board a colonne.
-- **Sessioni**: la lista originale di opcode.
+## 2. Creare un'attività a mano
 
-La scelta viene ricordata.
+1. Premi **+** nell'intestazione di **Da fare**.
+2. Scrivi il titolo e premi Invio (Esc annulla).
 
-La board ha cinque colonne:
+## 3. Assegnare o spostare una sessione
 
-| Colonna | Contenuto |
+1. Sulla card della sessione premi l'icona **cartella con freccia**.
+2. Scegli:
+   - **Assegna a** → l'attività, per una sessione non assegnata;
+   - **Sposta in** → un'altra attività;
+   - **Togli dall'attività** → torna in Non assegnate.
+
+Il riepilogo dell'attività si aggiorna da solo dopo qualche secondo.
+
+**Più veloce, se la sessione ha una riga con l'icona del branch:** premi **✓** per accettare la proposta o **✕** per scartarla. **Accetta N** in cima alla colonna le accetta tutte insieme.
+
+## 4. Cambiare lo stato di un'attività
+
+1. Clicca la card dell'attività.
+2. Nel menu **Stato** scegli Da fare, In corso, In attesa o Chiusa.
+
+Se sulla card c'è un badge tratteggiato con ✦, Claude suggerisce un altro stato: nel dettaglio premi **Applica** accanto a "Suggerito" per adottarlo, oppure ignoralo.
+
+## 5. Riprendere il lavoro su un'attività
+
+**Continuare una sessione esistente:**
+1. Apri l'attività.
+2. Nella lista "Sessioni" premi **Riprendi** su quella che ti interessa.
+
+**Iniziare una sessione nuova con il contesto dell'attività:**
+1. Apri l'attività.
+2. Premi **Nuova sessione**.
+3. Scrivi cosa vuoi fare, per esempio "Aggiungi la validazione al form targhe".
+   Se lasci vuoto, Claude verifica lo stato del codice e propone il prossimo passo.
+4. Premi **Avvia** o Ctrl+Invio.
+
+La chat parte con titolo e riepilogo dell'attività già nel prompt, e la sessione finisce da sola nell'attività. Non avviare un'altra sessione nello stesso progetto nei secondi successivi, o potrebbe essere collegata quella.
+
+## 6. Leggere a che punto è un'attività
+
+1. Clicca la card.
+2. Nella sezione **Riepilogo** trovi obiettivo, cosa è stato fatto, cosa resta da fare e i file toccati.
+
+"Nessun riepilogo ancora disponibile" vuol dire che la coda non ha ancora elaborato le sue sessioni: riapri il progetto o aspetta che finisca.
+
+## 7. Chiudere o eliminare un'attività
+
+- **Lavoro finito:** apri l'attività e metti lo stato **Chiusa**. Resta nella colonna Chiuse con il suo riepilogo.
+- **Attività sbagliata o doppia:** apri l'attività, premi **Elimina attività**, poi **Conferma eliminazione**. Le sue sessioni tornano in Non assegnate; non si perde nulla di Claude Code.
+
+## 8. Rinominare un'attività
+
+1. Apri l'attività.
+2. Premi la **matita** accanto al titolo, scrivi e premi Invio.
+
+## Se qualcosa non va
+
+| Problema | Cosa fare |
 |---|---|
-| Non assegnate | Sessioni che non appartengono ancora a un'attività, dalla più recente (30 alla volta, poi "Mostra altre") |
-| Da fare | Attività con stato `todo` |
-| In corso | `in_progress` |
-| In attesa | `waiting` |
-| Chiuse | `done` |
+| Vedo la lista vecchia delle sessioni | Premi **Attività** in alto a sinistra. Se non c'è, rifai `bun run build` e riavvia |
+| La coda è lenta o costa troppo | Premi **Ferma**; ripartirà con **Riprendi** o alla prossima apertura del progetto |
+| "N non riusciti" accanto alla coda | Riapri il progetto: vengono ritentati |
+| ✦ non propone nulla | Le sessioni senza riepilogo sono escluse: aspetta la fine della coda |
+| Nessuna proposta per branch | Normale se avvii Claude da una cartella che non è un repo git (branch `HEAD`). Avvialo da dentro il repo |
+| La nuova sessione è finita nell'attività sbagliata | Spostala dal menu di assegnazione (passo 3) |
+| Il riepilogo è impreciso | È generato da un modello piccolo: usalo come promemoria, non come verità. Lo stato non cambia mai da solo |
 
-Cliccando una sessione non assegnata la apri nella chat, come nella lista originale.
+## Da sapere
 
-## Creare un'attività
-
-Premi **+** nell'intestazione di **Da fare**, scrivi il titolo e premi Invio. L'attività nasce nello stato "Da fare".
-
-## Assegnare le sessioni
-
-Su ogni sessione c'è il pulsante con l'icona della **cartella con freccia**, che apre il menu di assegnazione:
-
-- **Assegna a** → scegli l'attività.
-- Per una sessione già assegnata: **Sposta in** un'altra attività oppure **Togli dall'attività** (torna tra le non assegnate).
-
-Il trascinamento non è disponibile: su Windows è bloccato dal drop dei file nella chat.
-
-Ci sono due modi per assegnare più in fretta, descritti sotto: le proposte per branch git e "Suggerisci attività".
-
-## Il dettaglio di un'attività
-
-Clicca la card di un'attività. Nel dettaglio puoi:
-
-- **Rinominarla** con la matita accanto al titolo.
-- **Cambiare stato** con il menu "Stato". La card si sposta nella colonna giusta.
-- Leggere il **riepilogo** completo: obiettivo, fatto, da fare, file toccati, stato suggerito.
-- Vedere le **sessioni** dell'attività, spostarle e **riprenderle** con "Riprendi".
-- Avviare una **nuova sessione** con il contesto dell'attività (vedi sotto).
-- **Eliminare** l'attività: serve un secondo clic di conferma. Le sessioni non vengono toccate, tornano solo tra le non assegnate.
-
-## Riepiloghi automatici
-
-Quando apri un progetto parte una coda in background che riassume le sessioni con `claude -p` (modello haiku, pochi decimi di centesimo a sessione):
-
-1. Riassume ogni sessione nuova o cambiata. Una sessione già riassunta viene rifatta solo se il suo file JSONL è stato modificato.
-2. Poi aggiorna il riepilogo di ogni attività unendo quelli delle sue sessioni. Se nulla è cambiato, non richiama Claude.
-
-In alto a destra vedi l'avanzamento ("Riepiloghi sessioni n/N"), con **Ferma** e **Riprendi**. Se qualche riepilogo non riesce compare "N non riusciti"; verranno ritentati alla prossima apertura.
-
-Dopo che assegni o sposti sessioni, il riepilogo delle attività coinvolte si aggiorna da solo dopo qualche secondo.
-
-La UI resta utilizzabile mentre la coda lavora.
-
-## Stato suggerito
-
-Ogni riepilogo contiene uno **stato suggerito** da Claude. Quando è diverso dallo stato attuale, sulla card compare un badge tratteggiato con ✦. Nel dettaglio puoi premere **Applica** per adottarlo. Lo stato non cambia mai da solo.
-
-## Proposte per branch git
-
-Se una sessione non assegnata è sullo stesso branch git di una sessione già in un'attività, sulla sua card compare la proposta: **✓** assegna, **✕** scarta (la proposta scartata non ricompare). **Accetta N**, nell'intestazione di "Non assegnate", accetta tutte le proposte che hanno una sola attività candidata.
-
-I branch generici (`HEAD`, `main`, `master`, `develop`, `dev`) vengono ignorati. Claude Code registra il branch della cartella da cui avvii la sessione: se avvii Claude da una cartella che non è un repo git (per esempio la radice di `parco-mezzi`), il branch è `HEAD` e non ci sono proposte.
-
-## Suggerisci attività
-
-Premi **✦** nell'intestazione di "Non assegnate". Claude legge i riepiloghi delle sessioni non assegnate (al massimo le 150 più recenti) e le attività esistenti, e propone per ognuna un'attività esistente oppure una nuova, raggruppando le sessioni dello stesso filone.
-
-Si apre un dialog con le proposte raggruppate per destinazione:
-
-- Le attività esistenti sono marcate "esistente", quelle da creare "nuova".
-- Tutte le caselle partono selezionate: togli quelle che non vuoi, per singola sessione o per gruppo.
-- **Applica** crea le attività nuove e assegna le sessioni. **Annulla** non cambia nulla.
-
-Le sessioni ancora senza riepilogo non vengono considerate: aspetta che la coda abbia finito.
-
-## Nuova sessione da un'attività
-
-Nel dettaglio di un'attività premi **Nuova sessione**, scrivi cosa vuoi fare e premi **Avvia** (o Ctrl+Invio).
-
-La scheda passa alla chat del progetto e invia subito un primo prompt con:
-
-- titolo dell'attività;
-- riepilogo: obiettivo, fatto, da fare, file toccati;
-- la tua richiesta. Se la lasci vuota, Claude verifica lo stato del codice e propone il prossimo passo prima di modificare qualcosa.
-
-La nuova sessione viene collegata all'attività in automatico. Se nello stesso momento parte un'altra sessione nello stesso progetto, potrebbe essere collegata quella: in quel caso spostala dal menu di assegnazione.
-
-## Dove stanno i dati
-
-- Attività, assegnazioni e riepiloghi sono in `agents.db`, nella cartella dati dell'app (tabelle `activities` e `session_meta`).
-- I file JSONL di Claude Code in `~/.claude/projects/` vengono solo letti, mai modificati.
-- Le preferenze di interfaccia (vista scelta, proposte scartate) sono nel `localStorage` dell'app.
-
-## Limiti noti
-
-- La modalità web (`web_server.rs`) non ha le funzioni delle attività.
-- Le proposte per branch funzionano solo per le sessioni avviate dentro un repo git.
-- I riepiloghi sono generati da un modello piccolo: possono essere imprecisi, controllali prima di fidarti dello stato suggerito.
+- I file di Claude Code (`~/.claude/projects/`) vengono solo letti. Attività, assegnazioni e riepiloghi stanno in `agents.db`.
+- Le funzioni delle attività non ci sono nella modalità web.
